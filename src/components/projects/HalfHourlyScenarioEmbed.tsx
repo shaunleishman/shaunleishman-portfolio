@@ -165,12 +165,14 @@ function useContainLayout(
       const scale = Math.min(width / designWidth, height / designHeight);
       const scaledWidth = designWidth * scale;
       const scaledHeight = designHeight * scale;
+      const offsetX = (width - scaledWidth) / 2;
+      const offsetY = (height - scaledHeight) / 2;
 
-      setLayout({
-        scale,
-        offsetX: (width - scaledWidth) / 2,
-        offsetY: (height - scaledHeight) / 2,
-      });
+      setLayout((current) =>
+        current.scale === scale && current.offsetX === offsetX && current.offsetY === offsetY
+          ? current
+          : { scale, offsetX, offsetY },
+      );
     };
 
     update();
@@ -195,7 +197,8 @@ function useFitWidthScale(
     const update = () => {
       const width = node.clientWidth;
       if (width <= 0) return;
-      setScale(width / designWidth);
+      const next = width / designWidth;
+      setScale((current) => (current === next ? current : next));
     };
 
     update();

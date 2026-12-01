@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -39,7 +39,7 @@ import {
 } from "@/design-systems/arbnco";
 import { useProjectContext } from "./context";
 import { cn } from "@/lib/utils";
-import { ProjectListTable } from "./ProjectListTable";
+import { isSyntheticResolution, ProjectListTable } from "./ProjectListTable";
 import { useHalfHourlyNav } from "./useHalfHourlyNav";
 
 function ProjectPageHeader({
@@ -547,13 +547,17 @@ export function MainOverviewPage() {
   const { projects } = useProjectContext();
   const { navigate } = useHalfHourlyNav();
 
-  const projectList = Object.entries(projects).map(([id, data]) => ({
-    id,
-    name: data.name,
-    dataResolution: data.dataResolution,
-  }));
+  const projectList = useMemo(
+    () =>
+      Object.entries(projects).map(([id, data]) => ({
+        id,
+        name: data.name,
+        dataResolution: data.dataResolution,
+      })),
+    [projects],
+  );
 
-  const syntheticCount = projectList.filter((p) => p.dataResolution === "Synthetic").length;
+  const syntheticCount = projectList.filter((p) => isSyntheticResolution(p.dataResolution)).length;
   const mixedCount = projectList.filter((p) => p.dataResolution === "Mixed").length;
   const openAlerts = 3;
 

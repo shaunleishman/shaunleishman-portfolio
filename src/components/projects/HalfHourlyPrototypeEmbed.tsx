@@ -55,7 +55,8 @@ function useFitWidthScale(
     const update = () => {
       const width = node.clientWidth;
       if (width <= 0) return;
-      setScale(width / designWidth);
+      const next = width / designWidth;
+      setScale((current) => (current === next ? current : next));
     };
 
     update();
