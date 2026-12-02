@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import "./enhance-animations.css";
 import {
   CartesianGrid,
@@ -15,6 +15,23 @@ import {
 } from "recharts";
 import { Check, X, Search, Bell, Clipboard, Users, Activity, UserPlus, HelpCircle, AlertTriangle, AlertOctagon, ChevronLeft, ChevronRight, Info, Pencil, Plus, Trash2, User, ArrowDown, ArrowUp, ChevronsUp } from 'lucide-react';
 import CheckBox from "@/design-systems/showcase/imports/CheckBox";
+
+/**
+ * Patient monitoring prototype.
+ *
+ * Priorities are built once per resolved-alert change and reused by the sort
+ * and the table. Category counts are `CATEGORY_PATIENT_COUNTS`. The header
+ * checkbox follows patients in the current filter and toggles only those ids.
+ * Alert actions and the notification highlight scroll the patient-detail pane,
+ * not the page around the embed. The assignment toast stores the practitioner
+ * name before the selection is cleared, and each toast keeps one timer.
+ *
+ * These stay as they are, because changing them changes the screen:
+ * the list search has no query, list assignment does not write the patient
+ * record, Confirm does not require a reason, a low list alert is shown as
+ * medium, the 7-day average is the last three weekly points, and clinical
+ * review, engagement, and investigation actions open blood pressure.
+ */
 
 type Patient = {
   id: string;
@@ -1091,7 +1108,11 @@ function averageBloodPressure(points: BloodPressureHistoryPoint[]) {
   };
 }
 
-function BloodPressureHistoryChart({ history }: { history: BloodPressureHistoryPoint[] }) {
+const BloodPressureHistoryChart = memo(function BloodPressureHistoryChart({
+  history,
+}: {
+  history: BloodPressureHistoryPoint[];
+}) {
   if (history.length === 0) {
     return <p className="text-sm text-gray-500">No blood pressure history available.</p>;
   }
@@ -1190,13 +1211,14 @@ function BloodPressureHistoryChart({ history }: { history: BloodPressureHistoryP
       </div>
     </div>
   );
-}
+});
 
-function BloodPressureSection({ patient }: { patient: Patient }) {
+const BloodPressureSection = memo(function BloodPressureSection({ patient }: { patient: Patient }) {
   const history = useMemo(
     () => generateBloodPressureHistory(patient),
     [patient.id, patient.bloodPressure],
   );
+  // Weekly points, not calendar days. The last three keep the number on the card.
   const sevenDayAverage = useMemo(() => averageBloodPressure(history.slice(-3)), [history]);
   const cycleAverage = useMemo(() => averageBloodPressure(history), [history]);
   const latestReading = history[history.length - 1];
@@ -1228,7 +1250,7 @@ function BloodPressureSection({ patient }: { patient: Patient }) {
       </div>
     </div>
   );
-}
+});
 
 type PatientDetailAlert = {
   id: string;
@@ -1288,6 +1310,7 @@ function getPatientDetailAlerts(patient: Patient): PatientDetailAlert[] {
     const template = PATIENT_LIST_ALERT_DETAILS[alert.type];
     if (!template) continue;
 
+    // A low list alert stays medium. Showing low would recolor the chip.
     const severity =
       template.severity ??
       (alert.severity === "low" ? "medium" : alert.severity);
@@ -1316,6 +1339,17 @@ function getPatientDetailAlerts(patient: Patient): PatientDetailAlert[] {
     });
   }
 
+  return alerts;
+}
+
+const patientDetailAlertsCache = new Map<string, PatientDetailAlert[]>();
+
+function getCachedPatientDetailAlerts(patient: Patient) {
+  const cached = patientDetailAlertsCache.get(patient.id);
+  if (cached) return cached;
+
+  const alerts = getPatientDetailAlerts(patient);
+  patientDetailAlertsCache.set(patient.id, alerts);
   return alerts;
 }
 
@@ -1436,7 +1470,7 @@ function getPatientPriority(
   resolvedAlerts: Record<string, string> = {},
 ): PatientPriority {
   const alerts = sortPatientDetailAlerts(
-    getPatientDetailAlerts(patient).filter((alert) => !resolvedAlerts[alert.id]),
+    getCachedPatientDetailAlerts(patient).filter((alert) => !resolvedAlerts[alert.id]),
   );
   const score = alerts.reduce((total, alert) => total + ALERT_SEVERITY_POINTS[alert.severity], 0);
 
@@ -1449,10 +1483,16 @@ function getPatientPriority(
   };
 }
 
-function sortPatientsByPriority(patients: Patient[], resolvedAlerts: Record<string, string> = {}) {
+function sortPatientsByPriority(
+  patients: Patient[],
+  priorities: ReadonlyMap<string, PatientPriority>,
+) {
   return [...patients].sort((a, b) => {
-    const priorityA = getPatientPriority(a, resolvedAlerts);
-    const priorityB = getPatientPriority(b, resolvedAlerts);
+    const priorityA = priorities.get(a.id);
+    const priorityB = priorities.get(b.id);
+    if (!priorityA || !priorityB) {
+      return a.name.localeCompare(b.name);
+    }
 
     if (priorityB.score !== priorityA.score) {
       return priorityB.score - priorityA.score;
@@ -1549,7 +1589,7 @@ function getVisibleDetailAlerts(
   resolvedAlerts: Record<string, string> = {},
 ) {
   return sortPatientDetailAlerts(
-    getPatientDetailAlerts(patient).filter(
+    getCachedPatientDetailAlerts(patient).filter(
       (alert) => !resolvedAlerts[alert.id] && detailAlertMatchesFilter(alert, filter),
     ),
   );
@@ -2425,20 +2465,25 @@ function filterPatientsByCategory(patients: Patient[], filter: string) {
   return patients.filter((patient) => patient.alerts.some((alert) => alert.type === filter));
 }
 
-function getFilterCount(patients: Patient[], filter: string) {
-  return filterPatientsByCategory(patients, filter).length;
+const CATEGORY_PATIENT_COUNTS: Record<string, number> = Object.fromEntries(
+  categories.map((filter) => [filter, filterPatientsByCategory(mockPatients, filter).length]),
+);
+
+function getFilterCount(filter: string) {
+  return CATEGORY_PATIENT_COUNTS[filter] ?? 0;
 }
 
 function PatientListAlertsCell({
   patient,
   activeFilter,
   resolvedAlerts,
+  priority,
 }: {
   patient: Patient;
   activeFilter: string;
   resolvedAlerts: Record<string, string>;
+  priority: PatientPriority;
 }) {
-  const priority = getPatientPriority(patient, resolvedAlerts);
   const display = getPatientPriorityDisplay(priority);
   const alerts = getVisibleDetailAlerts(patient, activeFilter, resolvedAlerts);
 
@@ -2477,6 +2522,54 @@ function PatientListAlertsCell({
       </div>
     </div>
   );
+}
+
+function filteredSelectionState(patients: Patient[], selectedIds: Set<string>) {
+  let selectedInFilter = 0;
+  for (const patient of patients) {
+    if (selectedIds.has(patient.id)) selectedInFilter += 1;
+  }
+
+  const allSelected = patients.length > 0 && selectedInFilter === patients.length;
+  return {
+    allSelected,
+    someSelected: selectedInFilter > 0 && !allSelected,
+  };
+}
+
+function toggleFilteredSelection(patients: Patient[], selectedIds: Set<string>, allSelected: boolean) {
+  const next = new Set(selectedIds);
+  if (allSelected) {
+    for (const patient of patients) next.delete(patient.id);
+  } else {
+    for (const patient of patients) next.add(patient.id);
+  }
+  return next;
+}
+
+function scrollWithinContainer(
+  container: HTMLElement | null,
+  target: HTMLElement | null,
+  block: "start" | "center",
+) {
+  if (!container || !target || !container.contains(target)) return;
+
+  const zoom = container.offsetHeight > 0 ? container.getBoundingClientRect().height / container.offsetHeight : 1;
+  const scale = zoom > 0 ? zoom : 1;
+  const containerRect = container.getBoundingClientRect();
+  const targetRect = target.getBoundingClientRect();
+  let top = container.scrollTop + (targetRect.top - containerRect.top) / scale;
+
+  if (block === "center") {
+    const targetHeight = targetRect.height / scale;
+    top -= (container.clientHeight - targetHeight) / 2;
+  }
+
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  container.scrollTo({
+    top: Math.min(Math.max(0, top), maxTop),
+    behavior: "smooth",
+  });
 }
 
 export type EnhanceDemoScene = "assign-john-smith" | "resolve-bp-alert";
@@ -2531,6 +2624,7 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
   const [showAssignModal, setShowAssignModal] = useState(demoInitialState.showAssignModal);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showToast, setShowToast] = useState(false);
+  const [assignmentToastName, setAssignmentToastName] = useState("");
   const [selectedPractitioner, setSelectedPractitioner] = useState<string>(demoInitialState.selectedPractitioner);
   const [assignmentReason, setAssignmentReason] = useState("");
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(demoInitialState.selectedPatient);
@@ -2554,21 +2648,29 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
   const [visiblePatientCount, setVisiblePatientCount] = useState(PATIENT_LIST_BATCH_SIZE);
   const monitoringListRef = useRef<HTMLDivElement>(null);
   const loadMorePatientsRef = useRef<HTMLTableRowElement>(null);
+  const patientDetailContentRef = useRef<HTMLDivElement>(null);
+  const assignmentToastTimerRef = useRef<number | null>(null);
+  const alertToastTimerRef = useRef<number | null>(null);
+  const patientPriorities = useMemo(() => {
+    const priorities = new Map<string, PatientPriority>();
+    for (const patient of mockPatients) {
+      priorities.set(patient.id, getPatientPriority(patient, resolvedAlerts));
+    }
+    return priorities;
+  }, [resolvedAlerts]);
   const filteredPatients = useMemo(
-    () =>
-      sortPatientsByPriority(
-        filterPatientsByCategory(mockPatients, activeFilter),
-        resolvedAlerts,
-      ),
-    [activeFilter, resolvedAlerts],
+    () => sortPatientsByPriority(filterPatientsByCategory(mockPatients, activeFilter), patientPriorities),
+    [activeFilter, patientPriorities],
   );
   const visiblePatients = useMemo(
     () => filteredPatients.slice(0, visiblePatientCount),
     [filteredPatients, visiblePatientCount],
   );
   const hasMorePatients = visiblePatientCount < filteredPatients.length;
-  const allPatientsSelected = selectedPatients.size === filteredPatients.length && filteredPatients.length > 0;
-  const somePatientsSelected = selectedPatients.size > 0 && !allPatientsSelected;
+  const { allSelected: allPatientsSelected, someSelected: somePatientsSelected } = filteredSelectionState(
+    filteredPatients,
+    selectedPatients,
+  );
 
   useEffect(() => {
     setVisiblePatientCount(PATIENT_LIST_BATCH_SIZE);
@@ -2598,6 +2700,10 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
   }, [filteredPatients.length, hasMorePatients, visiblePatientCount]);
 
   useEffect(() => {
+    if (alertToastTimerRef.current != null) {
+      window.clearTimeout(alertToastTimerRef.current);
+      alertToastTimerRef.current = null;
+    }
     setResolvedAlerts({});
     setAlertToastMessage(null);
     if (!demoScene) {
@@ -2625,13 +2731,21 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
   };
 
   const showAlertToast = (message: string) => {
+    if (alertToastTimerRef.current != null) {
+      window.clearTimeout(alertToastTimerRef.current);
+    }
     setAlertToastMessage(message);
-    setTimeout(() => setAlertToastMessage(null), 3000);
+    alertToastTimerRef.current = window.setTimeout(() => {
+      alertToastTimerRef.current = null;
+      setAlertToastMessage(null);
+    }, 3000);
   };
 
   const handleAlertAction = (alert: PatientDetailAlert) => {
+    // Medication opens that section. Every other action opens blood pressure.
     const targetId = alert.actionTarget === "medication" ? "current-medication" : "blood-pressure-metrics";
-    document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const container = patientDetailContentRef.current;
+    scrollWithinContainer(container, container?.querySelector(`#${targetId}`) ?? null, "start");
     const toastMessages: Record<PatientDetailAlert["actionTarget"], string> = {
       "blood-pressure": "Opened blood pressure metrics",
       medication: "Opened current medication",
@@ -2689,12 +2803,21 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
   };
 
   const handleFinalConfirm = () => {
+    // The toast is the confirmation. The patient record stays as it was.
+    const practitionerName = practitioners.find((entry) => entry.id === selectedPractitioner)?.name ?? "";
+    setAssignmentToastName(practitionerName);
     setShowConfirmModal(false);
     setShowToast(true);
     setSelectedPatients(new Set());
-    setSelectedPractitioner('');
-    setAssignmentReason('');
-    setTimeout(() => setShowToast(false), 4000);
+    setSelectedPractitioner("");
+    setAssignmentReason("");
+    if (assignmentToastTimerRef.current != null) {
+      window.clearTimeout(assignmentToastTimerRef.current);
+    }
+    assignmentToastTimerRef.current = window.setTimeout(() => {
+      assignmentToastTimerRef.current = null;
+      setShowToast(false);
+    }, 4000);
   };
 
   const handleViewPatient = (patient: Patient, options?: { clearHighlight?: boolean }) => {
@@ -2719,7 +2842,16 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
     setReadNotificationIds(new Set(PLATFORM_NOTIFICATIONS.map((notification) => notification.id)));
   };
 
-  const patientDetailContentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    return () => {
+      if (assignmentToastTimerRef.current != null) {
+        window.clearTimeout(assignmentToastTimerRef.current);
+      }
+      if (alertToastTimerRef.current != null) {
+        window.clearTimeout(alertToastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!highlightedAlertId || currentView !== "patient-detail" || !selectedPatient) {
@@ -2727,9 +2859,12 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
     }
 
     const scrollTimer = window.setTimeout(() => {
-      patientDetailContentRef.current
-        ?.querySelector(`#patient-alert-${highlightedAlertId}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const container = patientDetailContentRef.current;
+      scrollWithinContainer(
+        container,
+        container?.querySelector(`#patient-alert-${highlightedAlertId}`) ?? null,
+        "center",
+      );
     }, 150);
 
     const clearTimer = window.setTimeout(() => {
@@ -2758,8 +2893,9 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
   };
 
   if (currentView === 'patient-detail' && selectedPatient) {
-    const patientAlerts = getPatientDetailAlerts(selectedPatient);
-    const patientPriority = getPatientPriority(selectedPatient, resolvedAlerts);
+    const patientAlerts = getCachedPatientDetailAlerts(selectedPatient);
+    const patientPriority =
+      patientPriorities.get(selectedPatient.id) ?? getPatientPriority(selectedPatient, resolvedAlerts);
     const currentPatientIndex = mockPatients.findIndex((patient) => patient.id === selectedPatient.id);
     const programs = patientPrograms[selectedPatient.id] ?? DEFAULT_PATIENT_PROGRAMS;
     const medications = patientMedications[selectedPatient.id] ?? DEFAULT_PATIENT_MEDICATIONS;
@@ -3065,7 +3201,7 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
                     activeFilter === filter ? "bg-white/20 text-white" : "bg-gray-100 text-gray-600"
                   }`}
                 >
-                  {getFilterCount(mockPatients, filter)}
+                  {getFilterCount(filter)}
                 </span>
               </button>
             ))}
@@ -3088,6 +3224,7 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
           <div className="flex items-center gap-4">
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-gray-400" />
+              {/* The field stays empty. A query would filter the table. */}
               <input
                 type="text"
                 placeholder="Search"
@@ -3118,11 +3255,9 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
                       indeterminate={somePatientsSelected}
                       aria-label={allPatientsSelected ? "Deselect all patients" : "Select all patients"}
                       onChange={() => {
-                        if (allPatientsSelected) {
-                          setSelectedPatients(new Set());
-                        } else {
-                          setSelectedPatients(new Set(filteredPatients.map((patient) => patient.id)));
-                        }
+                        setSelectedPatients((current) =>
+                          toggleFilteredSelection(filteredPatients, current, allPatientsSelected),
+                        );
                       }}
                     />
                   </th>
@@ -3147,7 +3282,8 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
                 ) : (
                   <>
                   {visiblePatients.map((patient) => {
-                    const priority = getPatientPriority(patient, resolvedAlerts);
+                    const priority =
+                      patientPriorities.get(patient.id) ?? getPatientPriority(patient, resolvedAlerts);
 
                     return (
                   <tr
@@ -3177,6 +3313,7 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
                         patient={patient}
                         activeFilter={activeFilter}
                         resolvedAlerts={resolvedAlerts}
+                        priority={priority}
                       />
                     </td>
                     <td className="p-3 text-gray-700 text-sm">{patient.nhsNumber}</td>
@@ -3316,6 +3453,7 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
                 >
                   Close
                 </button>
+                {/* A reason is not required. Requiring one would disable Confirm on the preselected demo. */}
                 <button
                   onClick={handleConfirmAssignment}
                   disabled={!selectedPractitioner}
@@ -3370,7 +3508,7 @@ export function EnhancePrototype({ demoScene }: EnhancePrototypeProps = {}) {
               <Check className="w-4 h-4 text-[#00a106]" />
             </div>
             <p className="text-sm">
-              Patient has been reassigned to {practitioners.find((p) => p.id === selectedPractitioner)?.name}
+              Patient has been reassigned to {assignmentToastName}
             </p>
             <button
               onClick={() => setShowToast(false)}
