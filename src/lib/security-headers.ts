@@ -48,11 +48,12 @@ export const SECURITY_HEADERS = FIXED_SECURITY_HEADERS;
 export function buildContentSecurityPolicy(nonce: string) {
   const isDev = process.env.NODE_ENV === "development";
 
-  return [
+  const directives = [
     "default-src 'self'",
     // Nonce + strict-dynamic: Observatory-friendly script policy without 'unsafe-inline'
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
-    // Keep 'unsafe-inline' for styles only (Tailwind / React style attributes).
+    // Styles stay 'unsafe-inline' with no nonce. A nonce in style-src makes
+    // browsers ignore 'unsafe-inline' and drops Tailwind and React style attributes.
     // Observatory scores this as style-src-only unsafe, which is not a penalty.
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
@@ -63,9 +64,17 @@ export function buildContentSecurityPolicy(nonce: string) {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
+    // frame-src is omitted on purpose, so it falls back to default-src 'self'.
+    // The case study Figma preview is an image. Allowing embed.figma.com would
+    // change that embed when a non-preview URL is used.
     "frame-ancestors 'none'",
-    "upgrade-insecure-requests",
-  ].join("; ");
+  ];
+
+  // Production only. On http://localhost this upgrades /_next scripts to https
+  // and the dev server never answers, so the page stays blank.
+  if (!isDev) directives.push("upgrade-insecure-requests");
+
+  return directives.join("; ");
 }
 
 export function applyFixedSecurityHeaders(headers: Headers) {
