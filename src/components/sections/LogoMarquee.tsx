@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { companies } from "@/content/companies";
 import { cn } from "@/lib/utils";
 import { Reveal } from "@/components/ui/Reveal";
@@ -21,6 +21,7 @@ const LOGO_GAP = 96;
 const AUTO_SCROLL_PX_PER_SEC = 40;
 const MAX_VELOCITY_PX_PER_SEC = 1200;
 const VELOCITY_RETURN_MS = 1800;
+const LOGO_COPIES = [0, 1, 2] as const;
 
 type DragState = {
   active: boolean;
@@ -81,6 +82,7 @@ function CompanyLogoImage({ name, logo, width, height, scale = 1 }: CompanyLogoI
 
 export function LogoMarquee() {
   const trackRef = useRef<HTMLDivElement>(null);
+  const firstCopyRef = useRef<HTMLDivElement>(null);
   const setWidthRef = useRef(0);
   const offsetRef = useRef(0);
   const velocityRef = useRef(-AUTO_SCROLL_PX_PER_SEC);
@@ -95,23 +97,37 @@ export function LogoMarquee() {
   const lastTimeRef = useRef<number | null>(null);
   const rafRef = useRef<number>(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [offset, setOffset] = useState(0);
-
-  const tripled = [...companies, ...companies, ...companies];
 
   const measureSetWidth = useCallback(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    setWidthRef.current = track.scrollWidth / 3;
+    const first = firstCopyRef.current;
+    if (!first) return;
+    // First copy's border box plus the gap before the next copy. The track's
+    // horizontal padding is not part of one repeat. Dividing scrollWidth by
+    // three includes that padding and the loop hitches by about 11px.
+    setWidthRef.current = first.offsetWidth + LOGO_GAP;
   }, []);
 
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track) return;
+  const paintOffset = useCallback((value: number) => {
+    const next = wrapOffset(value, setWidthRef.current);
+    offsetRef.current = next;
+    if (trackRef.current) trackRef.current.style.transform = `translateX(${next}px)`;
+  }, []);
 
+  useLayoutEffect(() => {
     measureSetWidth();
+  }, [measureSetWidth]);
+
+  useLayoutEffect(() => {
+    if (!trackRef.current) return;
+    trackRef.current.style.transform = `translateX(${offsetRef.current}px)`;
+  }, [isDragging]);
+
+  useEffect(() => {
+    const first = firstCopyRef.current;
+    if (!first) return;
+
     const observer = new ResizeObserver(measureSetWidth);
-    observer.observe(track);
+    observer.observe(first);
     window.addEventListener("resize", measureSetWidth);
 
     return () => {
@@ -121,35 +137,53 @@ export function LogoMarquee() {
   }, [measureSetWidth]);
 
   useEffect(() => {
-    offsetRef.current = offset;
-  }, [offset]);
-
-  useEffect(() => {
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (motion.matches) return;
 
     const tick = (time: number) => {
-      if (lastTimeRef.current !== null && !dragRef.current.active) {
+      if (document.hidden) {
+        lastTimeRef.current = null;
+        return;
+      }
+
+      if (!dragRef.current.active && lastTimeRef.current !== null) {
         const delta = time - lastTimeRef.current;
         const deltaSec = delta / 1000;
 
-        let next = offsetRef.current + velocityRef.current * deltaSec;
-        const setWidth = setWidthRef.current;
-        next = wrapOffset(next, setWidth);
-
+        const next = offsetRef.current + velocityRef.current * deltaSec;
         const baseline = -AUTO_SCROLL_PX_PER_SEC;
         const returnStrength = 1 - Math.exp(-delta / VELOCITY_RETURN_MS);
         velocityRef.current += (baseline - velocityRef.current) * returnStrength;
 
-        offsetRef.current = next;
-        setOffset(next);
+        offsetRef.current = wrapOffset(next, setWidthRef.current);
+        if (trackRef.current) {
+          trackRef.current.style.transform = `translateX(${offsetRef.current}px)`;
+        }
       }
       lastTimeRef.current = time;
       rafRef.current = requestAnimationFrame(tick);
     };
 
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
+    const start = () => {
+      lastTimeRef.current = null;
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    const onVisibility = () => {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+      lastTimeRef.current = null;
+      if (!document.hidden) start();
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    start();
+
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -183,11 +217,7 @@ export function LogoMarquee() {
     dragRef.current.lastTime = now;
 
     const dragDelta = e.clientX - dragRef.current.startX;
-    const setWidth = setWidthRef.current;
-    const next = wrapOffset(dragRef.current.startOffset + dragDelta, setWidth);
-
-    offsetRef.current = next;
-    setOffset(next);
+    paintOffset(dragRef.current.startOffset + dragDelta);
   };
 
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -221,27 +251,41 @@ export function LogoMarquee() {
       >
         <div
           ref={trackRef}
-          role="list"
           className={cn(
             "flex w-max items-center px-12 md:px-16",
             isDragging ? "cursor-grabbing" : "cursor-grab",
           )}
-          style={{ gap: LOGO_GAP, minHeight: LOGO_ROW_HEIGHT, transform: `translateX(${offset}px)` }}
+          style={{ gap: LOGO_GAP, minHeight: LOGO_ROW_HEIGHT }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onLostPointerCapture={endDrag}
         >
-          {tripled.map((company, i) => (
-            <div key={`${company.name}-${i}`} role="listitem" className="shrink-0">
-              <CompanyLogoImage
-                name={company.name}
-                logo={company.logo}
-                width={company.width}
-                height={company.height}
-                scale={company.scale}
-              />
+          {LOGO_COPIES.map((copy) => (
+            <div
+              key={copy}
+              ref={copy === 0 ? firstCopyRef : undefined}
+              role={copy === 0 ? "list" : undefined}
+              aria-hidden={copy === 0 ? undefined : true}
+              className="flex shrink-0 items-center"
+              style={{ gap: LOGO_GAP }}
+            >
+              {companies.map((company) => (
+                <div
+                  key={company.name}
+                  role={copy === 0 ? "listitem" : undefined}
+                  className="shrink-0"
+                >
+                  <CompanyLogoImage
+                    name={company.name}
+                    logo={company.logo}
+                    width={company.width}
+                    height={company.height}
+                    scale={company.scale}
+                  />
+                </div>
+              ))}
             </div>
           ))}
         </div>
