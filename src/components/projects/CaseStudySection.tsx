@@ -6,6 +6,7 @@ import {
   CaseStudySectionHeader,
   caseStudyMainSectionClass,
 } from "@/components/projects/CaseStudySectionHeader";
+import { sectionHeadingId } from "@/components/ui/section-heading";
 
 type CaseStudySectionProps = {
   id: string;
@@ -32,7 +33,7 @@ export function CaseStudySection({
     <Reveal delay={delay} variant="up">
       <section
         id={id}
-        aria-labelledby={`${id}-heading`}
+        aria-labelledby={sectionHeadingId(id)}
         className={caseStudyMainSectionClass(dividerTop, className)}
       >
         <CaseStudySectionHeader id={id} title={title} lead={lead} />

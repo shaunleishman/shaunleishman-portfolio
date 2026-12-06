@@ -4,6 +4,7 @@ import { GitBranch, LayoutDashboard, Timer, type LucideIcon } from "lucide-react
 import { CaseStudyTwoColumn } from "@/components/projects/CaseStudyLayout";
 import { CaseStudySectionHeader } from "@/components/projects/CaseStudySectionHeader";
 import { Reveal } from "@/components/ui/Reveal";
+import { sectionHeadingId } from "@/components/ui/section-heading";
 
 const HIGHLIGHT_ICONS: LucideIcon[] = [GitBranch, LayoutDashboard, Timer];
 
@@ -36,7 +37,7 @@ export function CaseStudyAtAGlance({
     <Reveal variant="up">
       <section
         id={id}
-        aria-labelledby={`${id}-heading`}
+        aria-labelledby={sectionHeadingId(id)}
         className="mb-16 scroll-mt-36 surface-muted p-6 md:mb-20 md:p-8"
       >
         <CaseStudySectionHeader

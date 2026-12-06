@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContainLayout, useFitWidthScale } from "@/components/projects/usePrototypeScale";
 import type { HalfHourlyDemoScene } from "@/prototypes/half-hourly/HalfHourlyPrototype";
 import { HALF_HOURLY_EDIT_PROJECT_DEMO_PROJECTS } from "@/prototypes/half-hourly/context";
 import {
@@ -136,77 +137,6 @@ type HalfHourlyScenarioEmbedProps = {
   autoPlaySteps?: boolean;
 };
 
-type ContainLayout = {
-  scale: number;
-  offsetX: number;
-  offsetY: number;
-};
-
-function useContainLayout(
-  canvasRef: RefObject<HTMLDivElement | null>,
-  designWidth: number,
-  designHeight: number,
-) {
-  const [layout, setLayout] = useState<ContainLayout>({
-    scale: 1,
-    offsetX: 0,
-    offsetY: 0,
-  });
-
-  useLayoutEffect(() => {
-    const node = canvasRef.current;
-    if (!node) return;
-
-    const update = () => {
-      const width = node.clientWidth;
-      const height = node.clientHeight;
-      if (width <= 0 || height <= 0) return;
-
-      const scale = Math.min(width / designWidth, height / designHeight);
-      const scaledWidth = designWidth * scale;
-      const scaledHeight = designHeight * scale;
-
-      setLayout({
-        scale,
-        offsetX: (width - scaledWidth) / 2,
-        offsetY: (height - scaledHeight) / 2,
-      });
-    };
-
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [designWidth, designHeight, canvasRef]);
-
-  return layout;
-}
-
-function useFitWidthScale(
-  viewportRef: RefObject<HTMLDivElement | null>,
-  designWidth: number,
-) {
-  const [scale, setScale] = useState(1);
-
-  useLayoutEffect(() => {
-    const node = viewportRef.current;
-    if (!node) return;
-
-    const update = () => {
-      const width = node.clientWidth;
-      if (width <= 0) return;
-      setScale(width / designWidth);
-    };
-
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [designWidth, viewportRef]);
-
-  return scale;
-}
-
 function PrototypeSurface({
   width,
   height,
@@ -287,7 +217,11 @@ function FramedPrototypeViewport({
     if (!node) return;
 
     const update = () => {
-      setCanvasSize({ width: node.clientWidth, height: node.clientHeight });
+      const width = node.clientWidth;
+      const height = node.clientHeight;
+      setCanvasSize((current) =>
+        current.width === width && current.height === height ? current : { width, height },
+      );
     };
 
     update();

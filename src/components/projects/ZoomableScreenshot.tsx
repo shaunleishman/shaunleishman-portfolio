@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/utils";
 import type { ScreenshotAnnotation } from "@/lib/screenshot-annotations";
 import { ScreenshotAnnotationLayer } from "@/components/projects/ScreenshotAnnotationLayer";
+import { useLockBodyScroll } from "@/components/projects/useLockBodyScroll";
 
 type ZoomableScreenshotProps = {
   src: string;
@@ -74,17 +75,15 @@ export function ZoomableScreenshot({
     setOpen(false);
   }
 
+  useLockBodyScroll(open);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
-    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
   const previewHeightCss = previewHeight

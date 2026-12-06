@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ExternalLink, Maximize2, Play, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useLockBodyScroll } from "@/components/projects/useLockBodyScroll";
 import {
   figmaPrototypeEmbedUrl,
   isFigmaMakeUrl,
@@ -37,6 +38,122 @@ type FigmaPrototypeEmbedProps = {
   layout?: "full" | "inset";
   className?: string;
 };
+
+function PrototypeFrame({
+  src,
+  title,
+  className,
+  onLoad,
+}: {
+  src: string;
+  title: string;
+  className?: string;
+  onLoad?: () => void;
+}) {
+  return (
+    <iframe
+      src={src}
+      title={title}
+      className={cn("absolute inset-0 h-full w-full border-0 bg-neutral-100", className)}
+      allowFullScreen
+      loading="eager"
+      onLoad={onLoad}
+    />
+  );
+}
+
+function HeaderActions({
+  usePreview,
+  fullscreen,
+  dialogId,
+  url,
+  title,
+  onExpand,
+}: {
+  usePreview: boolean;
+  fullscreen: boolean;
+  dialogId: string;
+  url: string;
+  title: string;
+  onExpand: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {!usePreview && (
+        <button
+          type="button"
+          onClick={onExpand}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-body-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--case-study-accent)]/40 hover:text-[var(--case-study-accent)]"
+          aria-haspopup="dialog"
+          aria-expanded={fullscreen}
+          aria-controls={dialogId}
+        >
+          <Maximize2 className="size-4" aria-hidden />
+          Expand
+        </button>
+      )}
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-body-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--case-study-accent)]/40 hover:text-[var(--case-study-accent)]"
+        aria-label={`${title} (opens in a new tab)`}
+      >
+        {usePreview ? <Play className="size-4" aria-hidden /> : <ExternalLink className="size-4" aria-hidden />}
+        {usePreview ? "Open in Figma Make" : "Figma"}
+      </a>
+    </div>
+  );
+}
+
+function PreviewPanel({
+  url,
+  title,
+  previewSrc,
+  previewAlt,
+  previewWidth,
+  previewHeight,
+  previewLoaded,
+  onPreviewLoad,
+}: {
+  url: string;
+  title: string;
+  previewSrc?: string;
+  previewAlt?: string;
+  previewWidth?: number;
+  previewHeight?: number;
+  previewLoaded: boolean;
+  onPreviewLoad: () => void;
+}) {
+  if (!previewSrc) return null;
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group relative block w-full bg-[#f5f6f6]"
+      aria-label={`${title}, open interactive prototype in Figma Make`}
+    >
+      {!previewLoaded && <Skeleton className="absolute inset-0 min-h-[12rem] rounded-none" aria-hidden />}
+      <Image
+        src={previewSrc}
+        alt={previewAlt ?? title}
+        width={previewWidth ?? 1024}
+        height={previewHeight ?? 604}
+        className="h-auto w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out group-hover:scale-[1.005]"
+        sizes="(min-width: 768px) 1120px, 100vw"
+        onLoad={onPreviewLoad}
+      />
+      <div className="absolute inset-0 flex items-center justify-center bg-[#171717]/0 motion-safe:transition-colors motion-safe:duration-200 group-hover:bg-[#171717]/5">
+        <span className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-white/95 px-4 py-2 text-body-sm font-medium text-[var(--color-text-primary)] shadow-sm motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105">
+          <Play className="size-4 text-[var(--case-study-accent)]" aria-hidden />
+          Open in Figma Make
+        </span>
+      </div>
+    </a>
+  );
+}
 
 export function FigmaPrototypeEmbed({
   url,
@@ -135,100 +252,16 @@ export function FigmaPrototypeEmbed({
     return () => observer.disconnect();
   }, [loadEmbed, priority, usePreview]);
 
+  useLockBodyScroll(fullscreen);
+
   useEffect(() => {
     if (!fullscreen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setFullscreen(false);
     };
-    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen]);
-
-  function PrototypeFrame({
-    src,
-    className: frameClassName,
-    onLoad,
-  }: {
-    src: string;
-    className?: string;
-    onLoad?: () => void;
-  }) {
-    return (
-      <iframe
-        src={src}
-        title={title}
-        className={cn("absolute inset-0 h-full w-full border-0 bg-neutral-100", frameClassName)}
-        allowFullScreen
-        loading="eager"
-        onLoad={onLoad}
-      />
-    );
-  }
-
-  function HeaderActions() {
-    return (
-      <div className="flex shrink-0 items-center gap-2">
-        {!usePreview && (
-          <button
-            type="button"
-            onClick={() => setFullscreen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-body-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--case-study-accent)]/40 hover:text-[var(--case-study-accent)]"
-            aria-haspopup="dialog"
-            aria-expanded={fullscreen}
-            aria-controls={dialogId}
-          >
-            <Maximize2 className="size-4" aria-hidden />
-            Expand
-          </button>
-        )}
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-body-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--case-study-accent)]/40 hover:text-[var(--case-study-accent)]"
-          aria-label={`${title} (opens in a new tab)`}
-        >
-          {usePreview ? <Play className="size-4" aria-hidden /> : <ExternalLink className="size-4" aria-hidden />}
-          {usePreview ? "Open in Figma Make" : "Figma"}
-        </a>
-      </div>
-    );
-  }
-
-  function PreviewPanel() {
-    if (!previewSrc) return null;
-
-    return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="group relative block w-full bg-[#f5f6f6]"
-        aria-label={`${title}, open interactive prototype in Figma Make`}
-      >
-        {!previewLoaded && <Skeleton className="absolute inset-0 min-h-[12rem] rounded-none" aria-hidden />}
-        <Image
-          src={previewSrc}
-          alt={previewAlt ?? title}
-          width={previewWidth ?? 1024}
-          height={previewHeight ?? 604}
-          className="h-auto w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out group-hover:scale-[1.005]"
-          sizes="(min-width: 768px) 1120px, 100vw"
-          onLoad={() => setPreviewLoaded(true)}
-        />
-        <div className="absolute inset-0 flex items-center justify-center bg-[#171717]/0 motion-safe:transition-colors motion-safe:duration-200 group-hover:bg-[#171717]/5">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border)] bg-white/95 px-4 py-2 text-body-sm font-medium text-[var(--color-text-primary)] shadow-sm motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105">
-            <Play className="size-4 text-[var(--case-study-accent)]" aria-hidden />
-            Open in Figma Make
-          </span>
-        </div>
-      </a>
-    );
-  }
 
   const figureClassName = cn(
     "m-0 flex w-full flex-col gap-0 overflow-hidden not-prose",
@@ -268,7 +301,14 @@ export function FigmaPrototypeEmbed({
                 )}
               </div>
             )}
-            <HeaderActions />
+            <HeaderActions
+              usePreview={usePreview}
+              fullscreen={fullscreen}
+              dialogId={dialogId}
+              url={url}
+              title={title}
+              onExpand={() => setFullscreen(true)}
+            />
           </div>
         )}
 
@@ -278,14 +318,27 @@ export function FigmaPrototypeEmbed({
             style={usePreview ? undefined : { aspectRatio }}
           >
             {usePreview ? (
-              <PreviewPanel />
+              <PreviewPanel
+                url={url}
+                title={title}
+                previewSrc={previewSrc}
+                previewAlt={previewAlt}
+                previewWidth={previewWidth}
+                previewHeight={previewHeight}
+                previewLoaded={previewLoaded}
+                onPreviewLoad={() => setPreviewLoaded(true)}
+              />
             ) : (
               <>
                 {(!loadEmbed || !inlineLoaded) && (
                   <Skeleton className="absolute inset-0 rounded-none" aria-hidden={inlineLoaded} />
                 )}
                 {loadEmbed ? (
-                  <PrototypeFrame src={inlineSrc} onLoad={() => setInlineLoaded(true)} />
+                  <PrototypeFrame
+                    src={inlineSrc}
+                    title={title}
+                    onLoad={() => setInlineLoaded(true)}
+                  />
                 ) : null}
                 {!inlineLoaded && loadEmbed && (
                   <p className="absolute inset-x-0 bottom-4 text-center text-body-sm text-[var(--color-text-muted)]">
@@ -335,7 +388,7 @@ export function FigmaPrototypeEmbed({
             </div>
           </div>
           <div className="relative min-h-0 flex-1 bg-neutral-100">
-            <PrototypeFrame src={fullscreenSrc} />
+            <PrototypeFrame src={fullscreenSrc} title={title} />
           </div>
         </div>
       )}

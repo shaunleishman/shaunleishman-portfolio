@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useContainLayout } from "@/components/projects/usePrototypeScale";
 import type { EnhanceDemoScene } from "@/prototypes/enhance/EnhancePrototype";
 import {
   calloutPositionForHighlight,
@@ -46,52 +47,6 @@ type EnhanceScenarioEmbedProps = {
   callout?: PrototypeCalloutConfig | null;
   showCallout?: boolean;
 };
-
-type ContainLayout = {
-  scale: number;
-  offsetX: number;
-  offsetY: number;
-};
-
-function useContainLayout(
-  canvasRef: RefObject<HTMLDivElement | null>,
-  designWidth: number,
-  designHeight: number,
-) {
-  const [layout, setLayout] = useState<ContainLayout>({
-    scale: 1,
-    offsetX: 0,
-    offsetY: 0,
-  });
-
-  useLayoutEffect(() => {
-    const node = canvasRef.current;
-    if (!node) return;
-
-    const update = () => {
-      const width = node.clientWidth;
-      const height = node.clientHeight;
-      if (width <= 0 || height <= 0) return;
-
-      const scale = Math.min(width / designWidth, height / designHeight);
-      const scaledWidth = designWidth * scale;
-      const scaledHeight = designHeight * scale;
-
-      setLayout({
-        scale,
-        offsetX: (width - scaledWidth) / 2,
-        offsetY: (height - scaledHeight) / 2,
-      });
-    };
-
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [designWidth, designHeight, canvasRef]);
-
-  return layout;
-}
 
 function PrototypeSurface({
   width,
