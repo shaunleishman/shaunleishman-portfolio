@@ -8,7 +8,7 @@ type PublicReportShellProps = {
   /** Public destination for the back link. Never points at the gated metrics path. */
   backHref?: string;
   backLabel?: string;
-  /** When set, shows a "Download PDF" action linking to this case study's PDF. */
+  /** When set, shows "Download deck" and "Download PDF" for this case study. */
   pdfSlug?: string;
   children: ReactNode;
 };

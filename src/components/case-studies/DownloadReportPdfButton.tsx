@@ -1,4 +1,5 @@
 import { Download, Presentation } from "lucide-react";
+import { caseStudyDownloadFilename } from "@/lib/case-study-download";
 import { cn } from "@/lib/utils";
 
 type DownloadReportPdfButtonProps = {
@@ -15,6 +16,9 @@ type DownloadReportPdfButtonProps = {
  * document ("report") or the landscape summary deck ("deck"). Useful for
  * sharing where the public link is blocked by corporate security, since the
  * PDF can be attached to an email instead.
+ *
+ * The anchor `download` name comes from `caseStudyDownloadFilename`. A bare
+ * `download` attribute saves the file as `pdf` or `deck`.
  */
 export function DownloadReportPdfButton({
   slug,
@@ -31,7 +35,7 @@ export function DownloadReportPdfButton({
   return (
     <a
       href={href}
-      download
+      download={caseStudyDownloadFilename(slug, kind)}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-accent)]/40 hover:text-[var(--color-accent)]",
         isCompact ? "px-3 py-1.5 text-[0.75rem]" : "min-h-[44px] px-4 py-2 text-body-sm",
