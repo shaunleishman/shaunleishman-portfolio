@@ -1,6 +1,4 @@
-"use client";
-
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import Image from "next/image";
 import { KanoCategoryOverview } from "./kano/KanoCategoryOverview";
 import { KanoCurveExplorer } from "./kano/KanoCurveExplorer";
@@ -12,15 +10,15 @@ import { CommonRegionExplorer } from "./grouping/CommonRegionExplorer";
 import { ConnectednessExplorer } from "./grouping/ConnectednessExplorer";
 import { Reveal } from "@/components/ui/Reveal";
 
-const VIZ_MARKERS: Record<string, ReactNode> = {
-  "kano-overview": <KanoCategoryOverview />,
-  "kano-curve": <KanoCurveExplorer />,
-  "kano-shift": <KanoExpectationShift />,
-  "route-check": <RouteCheckCalculator />,
-  "grouping-proximity": <ProximityExplorer />,
-  "grouping-similarity": <SimilarityExplorer />,
-  "grouping-common-region": <CommonRegionExplorer />,
-  "grouping-connectedness": <ConnectednessExplorer />,
+const VIZ_COMPONENTS: Record<string, ComponentType> = {
+  "kano-overview": KanoCategoryOverview,
+  "kano-curve": KanoCurveExplorer,
+  "kano-shift": KanoExpectationShift,
+  "route-check": RouteCheckCalculator,
+  "grouping-proximity": ProximityExplorer,
+  "grouping-similarity": SimilarityExplorer,
+  "grouping-common-region": CommonRegionExplorer,
+  "grouping-connectedness": ConnectednessExplorer,
 };
 
 function escapeHtml(value: string) {
@@ -107,7 +105,10 @@ function renderMarkdownBlock(block: string, key: number) {
   );
 }
 
-/** Renders markdown with optional <!-- viz:id --> embed markers */
+/**
+ * Server-rendered markdown with optional <!-- viz:id --> embed markers.
+ * Widget imports stay static. A dynamic loader can leave a gap on the article.
+ */
 export function BlogContent({ content }: { content: string }) {
   const segments = content.split(/<!--\s*viz:([\w-]+)\s*-->/);
   const nodes: ReactNode[] = [];
@@ -115,12 +116,13 @@ export function BlogContent({ content }: { content: string }) {
 
   for (let i = 0; i < segments.length; i++) {
     if (i % 2 === 1) {
-      const vizId = segments[i];
-      const viz = VIZ_MARKERS[vizId];
-      if (viz) {
+      const Viz = VIZ_COMPONENTS[segments[i]];
+      if (Viz) {
         nodes.push(
           <Reveal key={`viz-${key++}`} variant="scale" delay={40}>
-            <div>{viz}</div>
+            <div>
+              <Viz />
+            </div>
           </Reveal>,
         );
       }
