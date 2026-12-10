@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
-import { useAudioPlayer, type AudioTrack } from "@/components/audio/AudioPlayerProvider";
+import {
+  useAudioCurrentTime,
+  useAudioPlayer,
+  type AudioTrack,
+} from "@/components/audio/AudioPlayerProvider";
 import { Waveform } from "@/components/audio/Waveform";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +19,22 @@ function formatTime(seconds: number) {
 }
 
 type WaveformData = { duration: number; peaks: number[] };
+
+/**
+ * Peaks for a URL, kept for the rest of the visit. The first render stays
+ * empty so it matches the server HTML. A later visit applies the cache
+ * before paint instead of fetching again. Do not read this map during render.
+ */
+const waveformCache = new Map<string, WaveformData>();
+
+function readWaveform(json: unknown): WaveformData | null {
+  if (Array.isArray(json)) return { duration: 0, peaks: json as number[] };
+  if (!json || typeof json !== "object") return null;
+  const record = json as { duration?: unknown; peaks?: unknown };
+  const peaks = Array.isArray(record.peaks) ? (record.peaks as number[]) : [];
+  const duration = typeof record.duration === "number" ? record.duration : 0;
+  return { duration, peaks };
+}
 
 type ArticleAudioPlayerProps = {
   src: string;
@@ -38,26 +58,43 @@ export function ArticleAudioPlayer({
   className,
 }: ArticleAudioPlayerProps) {
   const player = useAudioPlayer();
+  const currentTime = useAudioCurrentTime();
   const [data, setData] = useState<WaveformData | null>(null);
 
   const peaksUrl = useMemo(() => src.replace(/\.[^/.]+$/, ".peaks.json"), [src]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let cancelled = false;
+    const apply = (value: WaveformData | null) => {
+      if (!cancelled) setData(value);
+    };
+
+    const cached = waveformCache.get(peaksUrl);
+    if (cached) {
+      // After hydration, before paint. A sync setState here is rejected by
+      // the hook lint, and reading the cache during render mismatches the
+      // server HTML on the way back to the article.
+      queueMicrotask(() => apply(cached));
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    queueMicrotask(() => apply(null));
+
     fetch(peaksUrl)
       .then((response) => {
         if (!response.ok) throw new Error("No waveform");
         return response.json();
       })
       .then((json) => {
-        if (cancelled) return;
-        if (Array.isArray(json)) {
-          setData({ duration: 0, peaks: json });
-        } else {
-          setData({ duration: json.duration ?? 0, peaks: json.peaks ?? [] });
-        }
+        const parsed = readWaveform(json);
+        if (!parsed) return;
+        waveformCache.set(peaksUrl, parsed);
+        apply(parsed);
       })
       .catch(() => undefined);
+
     return () => {
       cancelled = true;
     };
@@ -80,9 +117,9 @@ export function ArticleAudioPlayer({
   if (!data || !track) return null;
 
   const active = player.isActive(slug);
-  const currentTime = active ? player.currentTime : 0;
+  const shownTime = active ? currentTime : 0;
   const duration = active && player.duration ? player.duration : data.duration;
-  const progress = duration > 0 ? currentTime / duration : 0;
+  const progress = duration > 0 ? shownTime / duration : 0;
   const isPlaying = active && player.isPlaying;
 
   return (
@@ -136,7 +173,7 @@ export function ArticleAudioPlayer({
 
           <div className="mt-3 flex items-center gap-3">
             <span className="w-10 shrink-0 text-body-sm tabular-nums text-[var(--color-text-muted)]">
-              {formatTime(currentTime)}
+              {formatTime(shownTime)}
             </span>
             <Waveform
               peaks={data.peaks}

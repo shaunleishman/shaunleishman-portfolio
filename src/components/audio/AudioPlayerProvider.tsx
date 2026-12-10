@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 export const PLAYBACK_RATES = [1, 1.25, 1.5, 2] as const;
@@ -32,7 +33,7 @@ type AudioPlayerContextValue = {
   /** True once playback has been started at least once (drives the floating bar). */
   activated: boolean;
   isPlaying: boolean;
-  currentTime: number;
+  /** Media length in seconds. The playhead is `useAudioCurrentTime`. */
   duration: number;
   playbackRate: number;
   isActive: (slug: string) => boolean;
@@ -44,6 +45,38 @@ type AudioPlayerContextValue = {
   close: () => void;
 };
 
+/**
+ * Playhead time stays outside provider state. `timeupdate` fires several
+ * times a second, and a state update here re-renders the site layout for
+ * the whole narration. The article player and the floating bar subscribe.
+ * Rewind, seek, and loaded metadata publish as well: a paused element does
+ * not fire `timeupdate`, so the bars would otherwise stay put.
+ */
+let audioCurrentTime = 0;
+const audioCurrentTimeListeners = new Set<() => void>();
+
+export function publishAudioCurrentTime(time: number) {
+  if (!Number.isFinite(time) || time < 0) return;
+  if (audioCurrentTime === time) return;
+  audioCurrentTime = time;
+  audioCurrentTimeListeners.forEach((listener) => listener());
+}
+
+function subscribeAudioCurrentTime(listener: () => void) {
+  audioCurrentTimeListeners.add(listener);
+  return () => {
+    audioCurrentTimeListeners.delete(listener);
+  };
+}
+
+export function useAudioCurrentTime() {
+  return useSyncExternalStore(
+    subscribeAudioCurrentTime,
+    () => audioCurrentTime,
+    () => 0,
+  );
+}
+
 const AudioPlayerContext = createContext<AudioPlayerContextValue | null>(null);
 
 export function useAudioPlayer() {
@@ -54,6 +87,10 @@ export function useAudioPlayer() {
   return value;
 }
 
+function clampRatio(ratio: number) {
+  return Math.min(1, Math.max(0, ratio));
+}
+
 export function AudioPlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const loadedSrcRef = useRef<string | null>(null);
@@ -62,7 +99,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const [track, setTrack] = useState<AudioTrack | null>(null);
   const [activated, setActivated] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [rateIndex, setRateIndex] = useState(0);
 
@@ -77,22 +113,35 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       if (!audio) return;
 
       if (loadedSrcRef.current !== next.src) {
+        const ratio = startRatio == null ? null : clampRatio(startRatio);
+        // A cached file fires loadedmetadata inside the src assignment.
+        // The ratio has to be stored first, or that click starts at 0:00.
+        pendingSeekRef.current = ratio;
         audio.src = next.src;
         loadedSrcRef.current = next.src;
         setTrack(next);
-        setCurrentTime(0);
         setDuration(next.duration || 0);
-        pendingSeekRef.current = startRatio ?? null;
+        if (pendingSeekRef.current != null && next.duration) {
+          publishAudioCurrentTime(pendingSeekRef.current * next.duration);
+        } else if (ratio == null) {
+          publishAudioCurrentTime(0);
+        }
       } else if (startRatio != null) {
+        const ratio = clampRatio(startRatio);
         if (audio.duration) {
-          audio.currentTime = startRatio * audio.duration;
+          audio.currentTime = ratio * audio.duration;
+          pendingSeekRef.current = null;
+          publishAudioCurrentTime(audio.currentTime);
         } else {
-          pendingSeekRef.current = startRatio;
+          pendingSeekRef.current = ratio;
+          if (next.duration) publishAudioCurrentTime(ratio * next.duration);
         }
       }
 
       audio.playbackRate = PLAYBACK_RATES[rateIndex];
-      void audio.play();
+      // An interrupted play() rejects. Leaving that promise unhandled
+      // surfaces in the console; pause and play events still own isPlaying.
+      void audio.play().catch(() => undefined);
       setActivated(true);
     },
     [rateIndex],
@@ -116,15 +165,18 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     if (!audio) return;
     const total = audio.duration || 0;
     if (!total) return;
-    const clamped = Math.min(1, Math.max(0, ratio));
+    const clamped = clampRatio(ratio);
     audio.currentTime = clamped * total;
-    setCurrentTime(audio.currentTime);
+    publishAudioCurrentTime(audio.currentTime);
   }, []);
 
   const rewind = useCallback((seconds = 15) => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.currentTime = Math.max(0, audio.currentTime - seconds);
+    const now = audio.currentTime;
+    if (!Number.isFinite(now)) return;
+    audio.currentTime = Math.max(0, now - seconds);
+    publishAudioCurrentTime(audio.currentTime);
   }, []);
 
   const cycleRate = useCallback(() => {
@@ -145,7 +197,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       track,
       activated,
       isPlaying,
-      currentTime,
       duration,
       playbackRate: PLAYBACK_RATES[rateIndex],
       isActive,
@@ -160,7 +211,6 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       track,
       activated,
       isPlaying,
-      currentTime,
       duration,
       rateIndex,
       isActive,
@@ -182,15 +232,23 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         onLoadedMetadata={(event) => {
           const audio = event.currentTarget;
           setDuration(audio.duration);
-          if (pendingSeekRef.current != null && audio.duration) {
-            audio.currentTime = pendingSeekRef.current * audio.duration;
+          const ratio = pendingSeekRef.current;
+          if (ratio != null && audio.duration) {
+            audio.currentTime = clampRatio(ratio) * audio.duration;
             pendingSeekRef.current = null;
           }
+          publishAudioCurrentTime(audio.currentTime);
         }}
-        onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+        onTimeUpdate={(event) => publishAudioCurrentTime(event.currentTarget.currentTime)}
         onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
-        onEnded={() => setIsPlaying(false)}
+        onPause={(event) => {
+          publishAudioCurrentTime(event.currentTarget.currentTime);
+          setIsPlaying(false);
+        }}
+        onEnded={(event) => {
+          publishAudioCurrentTime(event.currentTarget.currentTime);
+          setIsPlaying(false);
+        }}
       />
     </AudioPlayerContext.Provider>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cn } from "@/lib/utils";
 
 type WaveformProps = {
@@ -42,7 +42,24 @@ export function Waveform({
   const ref = useRef<HTMLDivElement>(null);
   const bars = useMemo(() => resample(peaks, maxBars), [peaks, maxBars]);
   const dragging = useRef(false);
+  const hoverTarget = useRef<number | null>(null);
+  const hoverFrame = useRef<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (hoverFrame.current != null) cancelAnimationFrame(hoverFrame.current);
+    };
+  }, []);
+
+  const scheduleHover = (ratio: number | null) => {
+    hoverTarget.current = ratio;
+    if (hoverFrame.current != null) return;
+    hoverFrame.current = requestAnimationFrame(() => {
+      hoverFrame.current = null;
+      setHover(hoverTarget.current);
+    });
+  };
 
   const ratioFromClientX = (clientX: number) => {
     const el = ref.current;
@@ -59,13 +76,23 @@ export function Waveform({
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const ratio = ratioFromClientX(event.clientX);
-    setHover(ratio);
+    scheduleHover(ratio);
     if (dragging.current) onSeek(ratio);
   };
 
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     dragging.current = false;
-    ref.current?.releasePointerCapture(event.pointerId);
+    const el = ref.current;
+    if (el?.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+  };
+
+  const clearHover = () => {
+    hoverTarget.current = null;
+    if (hoverFrame.current != null) {
+      cancelAnimationFrame(hoverFrame.current);
+      hoverFrame.current = null;
+    }
+    setHover(null);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -97,7 +124,7 @@ export function Waveform({
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      onPointerLeave={() => setHover(null)}
+      onPointerLeave={clearHover}
       onKeyDown={handleKeyDown}
       className={cn(
         "flex h-10 cursor-pointer touch-none select-none items-center gap-[2px] overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--color-accent)]",
