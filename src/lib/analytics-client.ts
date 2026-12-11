@@ -28,7 +28,7 @@ export async function trackBlogEngagement(
   type: "blog_like" | "blog_share",
   path: string,
   metadata?: Record<string, string | number>,
-): Promise<{ ok: boolean; stats?: BlogEngagementStats }> {
+): Promise<{ ok: boolean; changed?: boolean; stats?: BlogEngagementStats }> {
   if (await isMetricsTrackingExcluded()) return { ok: false };
 
   const sessionId = getAnalyticsSessionId();
@@ -57,14 +57,31 @@ export async function trackBlogEngagement(
 
     if (!res.ok) return { ok: false };
 
-    const data = (await res.json()) as { stats?: BlogEngagementStats };
-    return { ok: true, stats: data.stats };
+    const data = (await res.json()) as { stats?: BlogEngagementStats; changed?: boolean };
+    return { ok: true, stats: data.stats, changed: data.changed };
   } catch {
     return { ok: false };
   }
 }
 
-export async function recordBlogArticleView(slug: string): Promise<BlogEngagementStats | null> {
+const articleViewRequests = new Map<string, Promise<BlogEngagementStats | null>>();
+
+/** One view POST per slug at a time. A second call joins the request already in flight. */
+export function recordBlogArticleView(slug: string): Promise<BlogEngagementStats | null> {
+  const existing = articleViewRequests.get(slug);
+  if (existing) return existing;
+
+  const request = postBlogArticleView(slug);
+  articleViewRequests.set(slug, request);
+  void request.finally(() => {
+    if (articleViewRequests.get(slug) === request) {
+      articleViewRequests.delete(slug);
+    }
+  });
+  return request;
+}
+
+async function postBlogArticleView(slug: string): Promise<BlogEngagementStats | null> {
   if (typeof window === "undefined") return null;
   if (await isMetricsTrackingExcluded()) return null;
   if (sessionStorage.getItem(`blog_view_${slug}`) === "1") return null;

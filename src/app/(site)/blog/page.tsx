@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function BlogPage() {
   const posts = getAllPosts();
-  const engagement = getBlogEngagementMap();
+  const engagement = getBlogEngagementMap(posts.map((post) => post.slug));
 
   return (
     <>

@@ -35,8 +35,10 @@ export async function getBlogEngagementForSlugAsync(slug: string): Promise<BlogE
   return withEngagementSeed(slug, countsFromStore(store, path));
 }
 
-export function getBlogEngagementMap(): Record<string, BlogEngagementStats> {
-  const slugs = getAllPosts().map((post) => post.slug);
+/** Pass slugs the caller already loaded so this does not parse every article again. */
+export function getBlogEngagementMap(
+  slugs: readonly string[] = getAllPosts().map((post) => post.slug),
+): Record<string, BlogEngagementStats> {
   const store = readBlogEngagementStoreSync();
   const map: Record<string, BlogEngagementStats> = {};
 

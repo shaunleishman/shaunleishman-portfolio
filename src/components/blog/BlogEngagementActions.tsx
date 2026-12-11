@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Heart } from "lucide-react";
 import {
   blogPostPath,
   formatEngagementCount,
-  mergeBlogEngagementStats,
   type BlogEngagementStats,
 } from "@/lib/blog-engagement-shared";
+import { commitEngagementMetric } from "@/lib/blog-engagement-action";
 import {
   hasLikedBlogPost,
   markBlogPostLiked,
@@ -30,28 +30,29 @@ export function BlogEngagementActions({
   const { stats, setStats } = useBlogEngagementStats(slug, initialStats);
   const [liked, setLiked] = useState(false);
   const [liking, setLiking] = useState(false);
+  const likeLock = useRef(false);
 
   useEffect(() => {
     setLiked(hasLikedBlogPost(slug));
   }, [slug]);
 
   async function handleLike() {
-    if (liked || liking) return;
+    if (liked || likeLock.current) return;
 
+    likeLock.current = true;
     setLiking(true);
-    setStats((current) => ({ ...current, likes: current.likes + 1 }));
-
-    const result = await trackBlogEngagement("blog_like", blogPostPath(slug), { slug });
-    if (result.ok) {
-      markBlogPostLiked(slug);
-      setLiked(true);
-      if (result.stats) {
-        setStats((current) => mergeBlogEngagementStats(current, result.stats!));
+    try {
+      const result = await commitEngagementMetric(setStats, slug, "likes", () =>
+        trackBlogEngagement("blog_like", blogPostPath(slug), { slug }),
+      );
+      if (result.ok) {
+        markBlogPostLiked(slug);
+        setLiked(true);
       }
-    } else {
-      setStats((current) => ({ ...current, likes: Math.max(0, current.likes - 1) }));
+    } finally {
+      likeLock.current = false;
+      setLiking(false);
     }
-    setLiking(false);
   }
 
   return (

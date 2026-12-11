@@ -1,6 +1,11 @@
 import fs from "fs";
 import path from "path";
-import { hasBlobStorage, readJsonFromBlob, writeJsonToBlob } from "@/lib/blob-storage";
+import {
+  hasBlobStorage,
+  readJsonFromBlob,
+  readJsonFromBlobOrThrow,
+  writeJsonToBlob,
+} from "@/lib/blob-storage";
 
 const BLOB_PATHNAME = "blog-engagement.json";
 
@@ -98,6 +103,7 @@ function writeStoreToLocalSync(store: BlogEngagementStore) {
   fs.writeFileSync(filePath, JSON.stringify(store, null, 2));
 }
 
+/** Sync readers only see `data/blog-engagement.json`, or `/tmp/portfolio-data` on Vercel. */
 export function readBlogEngagementStoreSync(): BlogEngagementStore {
   return readStoreFromLocalSync();
 }
@@ -122,12 +128,47 @@ async function writeBlogEngagementStore(store: BlogEngagementStore) {
 
 export type BlogEngagementAction = "view" | "like" | "share";
 
-export async function incrementBlogEngagement(
+/**
+ * One engagement write at a time. Overlapping reads used to save the older store and drop a count.
+ * A failed write does not block the next one.
+ */
+let engagementWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueEngagementWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = engagementWriteQueue.then(task, task);
+  engagementWriteQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/**
+ * Store used for a write. A failed blob read throws so the local file is not written back over the blob.
+ * A missing blob starts empty. Without blob storage, the local file is the store.
+ */
+async function readStoreForWrite(): Promise<BlogEngagementStore> {
+  if (!hasBlobStorage()) return readStoreFromLocalSync();
+
+  const raw = await readJsonFromBlobOrThrow(BLOB_PATHNAME);
+  if (raw === null) return {};
+  return normalizeStore(raw);
+}
+
+export function incrementBlogEngagement(
   blogPath: string,
   action: BlogEngagementAction,
   sessionId: string,
 ): Promise<{ record: BlogEngagementRecord; changed: boolean }> {
-  const store = await readBlogEngagementStore();
+  return enqueueEngagementWrite(() => incrementBlogEngagementNow(blogPath, action, sessionId));
+}
+
+async function incrementBlogEngagementNow(
+  blogPath: string,
+  action: BlogEngagementAction,
+  sessionId: string,
+): Promise<{ record: BlogEngagementRecord; changed: boolean }> {
+  const store = await readStoreForWrite();
   const current = store[blogPath] ?? emptyRecord();
   const next = { ...current };
   let changed = false;

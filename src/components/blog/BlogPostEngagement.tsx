@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Heart } from "lucide-react";
@@ -16,6 +17,7 @@ import {
   mergeBlogEngagementStats,
   type BlogEngagementStats,
 } from "@/lib/blog-engagement-shared";
+import { commitEngagementMetric } from "@/lib/blog-engagement-action";
 import {
   hasLikedBlogPost,
   markBlogPostLiked,
@@ -68,6 +70,7 @@ export function BlogPostEngagement({
   const { stats, setStats } = useBlogEngagementStats(slug, initialStats);
   const [liked, setLiked] = useState(false);
   const [liking, setLiking] = useState(false);
+  const likeLock = useRef(false);
 
   useEffect(() => {
     setLiked(hasLikedBlogPost(slug));
@@ -87,38 +90,31 @@ export function BlogPostEngagement({
   );
 
   const handleLike = useCallback(async () => {
-    if (liked || liking) return;
+    if (liked || likeLock.current) return;
 
+    likeLock.current = true;
     setLiking(true);
-    setStats((current) => ({ ...current, likes: current.likes + 1 }));
-
-    const result = await trackBlogEngagement("blog_like", blogPostPath(slug), { slug });
-    if (result.ok) {
-      markBlogPostLiked(slug);
-      setLiked(true);
-      if (result.stats) {
-        setStats((current) => mergeBlogEngagementStats(current, result.stats!));
+    try {
+      const result = await commitEngagementMetric(setStats, slug, "likes", () =>
+        trackBlogEngagement("blog_like", blogPostPath(slug), { slug }),
+      );
+      if (result.ok) {
+        markBlogPostLiked(slug);
+        setLiked(true);
       }
-    } else {
-      setStats((current) => ({ ...current, likes: Math.max(0, current.likes - 1) }));
+    } finally {
+      likeLock.current = false;
+      setLiking(false);
     }
-    setLiking(false);
-  }, [liked, liking, setStats, slug]);
+  }, [liked, setStats, slug]);
 
   const handleShare = useCallback(async () => {
-    setStats((current) => ({ ...current, shares: current.shares + 1 }));
-
-    const result = await trackBlogEngagement("blog_share", blogPostPath(slug), {
-      slug,
-      channel: "linkedin",
-    });
-    if (result.ok) {
-      if (result.stats) {
-        setStats((current) => mergeBlogEngagementStats(current, result.stats!));
-      }
-    } else {
-      setStats((current) => ({ ...current, shares: Math.max(0, current.shares - 1) }));
-    }
+    await commitEngagementMetric(setStats, slug, "shares", () =>
+      trackBlogEngagement("blog_share", blogPostPath(slug), {
+        slug,
+        channel: "linkedin",
+      }),
+    );
   }, [setStats, slug]);
 
   const value = useMemo(

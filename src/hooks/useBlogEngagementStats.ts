@@ -26,7 +26,9 @@ export function useBlogEngagementStats(slug: string, initialStats: BlogEngagemen
   useEffect(() => {
     void refreshStats();
 
+    // Hidden tabs skip this poll. Focus and visibility still refresh.
     const interval = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
       void refreshStats();
     }, REFRESH_INTERVAL_MS);
 
