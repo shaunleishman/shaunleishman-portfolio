@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import {
   CHART,
   Y_TICKS,
@@ -51,7 +51,13 @@ export function KanoChart({
 }: KanoChartProps) {
   const uid = useId().replace(/:/g, "");
   const svgRef = useRef<SVGSVGElement>(null);
+  const frameRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<{ clientX: number; svg: SVGSVGElement } | null>(null);
+  const capturedPointerRef = useRef<number | null>(null);
+  const onHighlightRef = useRef(onHighlightTChange);
   const [hoverT, setHoverT] = useState<number | null>(null);
+
+  onHighlightRef.current = onHighlightTChange;
 
   const highlightT = hoverT ?? 0.65;
   const pw = plotWidth();
@@ -70,16 +76,62 @@ export function KanoChart({
   const hy = toY(yAtHighlight);
   const showGuide = valueAt !== undefined && hoverT !== null;
 
-  const handlePointer = useCallback(
-    (clientX: number, target: SVGSVGElement) => {
-      const rect = target.getBoundingClientRect();
-      const x = ((clientX - rect.left) / rect.width) * CHART.w;
-      const t = fromX(x);
-      setHoverT(t);
-      onHighlightTChange?.(t);
+  // One hover sample per frame. Leave is ignored while a drag is captured.
+  // Hide cancels a pending frame so a move from before release cannot show the guide again.
+  // The satisfaction readout keeps the last sample; this only clears the guide.
+  const hideGuide = useCallback(() => {
+    pendingPointerRef.current = null;
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    setHoverT(null);
+  }, []);
+
+  const flushPointer = useCallback(() => {
+    frameRef.current = null;
+    const pending = pendingPointerRef.current;
+    pendingPointerRef.current = null;
+    if (!pending) return;
+    const rect = pending.svg.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const x = ((pending.clientX - rect.left) / rect.width) * CHART.w;
+    const t = fromX(x);
+    setHoverT(t);
+    onHighlightRef.current?.(t);
+  }, []);
+
+  const schedulePointer = useCallback(
+    (clientX: number, svg: SVGSVGElement) => {
+      pendingPointerRef.current = { clientX, svg };
+      if (frameRef.current !== null) return;
+      frameRef.current = requestAnimationFrame(flushPointer);
     },
-    [onHighlightTChange],
+    [flushPointer],
   );
+
+  useEffect(() => {
+    return () => {
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    };
+  }, []);
+
+  const releasePointer = (event: PointerEvent<SVGRectElement>) => {
+    if (capturedPointerRef.current !== event.pointerId) return;
+    capturedPointerRef.current = null;
+    const svg = svgRef.current;
+    if (!svg) {
+      hideGuide();
+      return;
+    }
+    const bounds = svg.getBoundingClientRect();
+    const inside =
+      event.clientX >= bounds.left &&
+      event.clientX <= bounds.right &&
+      event.clientY >= bounds.top &&
+      event.clientY <= bounds.bottom;
+    if (!inside) hideGuide();
+  };
 
   const tooltipW = 128;
   const tooltipX = Math.min(Math.max(hx - tooltipW / 2, CHART.pad.left), CHART.w - CHART.pad.right - tooltipW);
@@ -106,7 +158,10 @@ export function KanoChart({
         className="w-full touch-none select-none"
         role="img"
         aria-label={ariaLabel}
-        onPointerLeave={() => setHoverT(null)}
+        onPointerLeave={() => {
+          if (capturedPointerRef.current !== null) return;
+          hideGuide();
+        }}
       >
         <defs>
           <linearGradient id={`${uid}-fill`} x1="0" y1="0" x2="0" y2="1">
@@ -250,11 +305,21 @@ export function KanoChart({
             height={ph}
             fill="transparent"
             className="cursor-crosshair"
-            onPointerMove={(e) => svgRef.current && handlePointer(e.clientX, svgRef.current)}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              svgRef.current && handlePointer(e.clientX, svgRef.current);
+            onPointerMove={(event) => {
+              if (svgRef.current) schedulePointer(event.clientX, svgRef.current);
             }}
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              capturedPointerRef.current = event.pointerId;
+              if (svgRef.current) schedulePointer(event.clientX, svgRef.current);
+            }}
+            onPointerUp={releasePointer}
+            onPointerCancel={(event) => {
+              if (capturedPointerRef.current !== event.pointerId) return;
+              capturedPointerRef.current = null;
+              hideGuide();
+            }}
+            onLostPointerCapture={releasePointer}
           />
         )}
       </svg>

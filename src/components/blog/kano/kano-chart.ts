@@ -42,8 +42,17 @@ export function pathFromSamples(points: Array<{ t: number; y: number }>) {
     .join(" ");
 }
 
+/** 48-step category lines. Pointer moves must reuse these and not resample. */
+const categoryLinePaths = new Map<KanoCategory, string>();
+/** 48-step category areas. Pointer moves must reuse these and not resample. */
+const categoryAreaPaths = new Map<KanoCategory, string>();
+
 export function pathForCategory(category: KanoCategory) {
-  return pathFromSamples(sampleCurve(category, 48));
+  const cached = categoryLinePaths.get(category);
+  if (cached !== undefined) return cached;
+  const path = pathFromSamples(sampleCurve(category, 48));
+  categoryLinePaths.set(category, path);
+  return path;
 }
 
 export function pathFromFn(fn: (t: number) => number, steps = 48) {
@@ -64,13 +73,17 @@ export function areaPathFromFn(fn: (t: number) => number, steps = 48) {
 }
 
 export function areaPathForCategory(category: KanoCategory) {
+  const cached = categoryAreaPaths.get(category);
+  if (cached !== undefined) return cached;
   const pts = sampleCurve(category, 48);
   const baseline = toY(0);
   const line = pts
     .map(({ t, y }, i) => `${i === 0 ? "M" : "L"} ${toX(t).toFixed(1)} ${toY(y).toFixed(1)}`)
     .join(" ");
   const close = `L ${toX(1).toFixed(1)} ${baseline.toFixed(1)} L ${toX(0).toFixed(1)} ${baseline.toFixed(1)} Z`;
-  return `${line} ${close}`;
+  const path = `${line} ${close}`;
+  categoryAreaPaths.set(category, path);
+  return path;
 }
 
 export function formatImplementation(t: number): string {

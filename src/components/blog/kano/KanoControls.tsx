@@ -4,6 +4,10 @@ import { FilterChip, FilterChipRow } from "@/components/ui/FilterChip";
 
 export { FilterChipRow };
 
+/**
+ * Not mounted. KanoExpectationShift must not render this.
+ * A visible slider would change that widget's layout.
+ */
 type KanoSliderProps = {
   id: string;
   label: string;
@@ -55,16 +59,30 @@ type KanoChipProps = {
   onClick: () => void;
 };
 
-/** Kano category chip — uses FilterChip with optional custom selected colour */
+/** Idle colour chip matches FilterChip's accent preset. Selected stays the filled chip. */
+const categoryChipIdleClass =
+  "inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--color-border)] bg-white px-3 py-1.5 text-body-sm font-medium text-[var(--color-text-secondary)] transition-[border-color] hover:border-[var(--color-accent)]/40";
+
+const categoryChipSelectedClass =
+  "inline-flex min-h-[36px] shrink-0 items-center rounded-full px-3 py-1.5 text-body-sm font-medium text-white shadow-sm transition-none";
+
+/**
+ * A colour chip is one button in both states. Swapping in FilterChip while idle
+ * remounts the control and drops keyboard focus. Chips without a colour stay on FilterChip.
+ */
 export function KanoChip({ label, selected, color, onClick }: KanoChipProps) {
-  if (selected && color) {
+  if (color) {
     return (
       <button
         type="button"
         onClick={onClick}
-        className="inline-flex min-h-[36px] shrink-0 items-center rounded-full px-3 py-1.5 text-body-sm font-medium text-white shadow-sm transition-colors"
-        style={{ backgroundColor: color }}
-        aria-pressed
+        className={selected ? categoryChipSelectedClass : categoryChipIdleClass}
+        style={
+          selected
+            ? { backgroundColor: color, borderColor: "var(--color-border)" }
+            : undefined
+        }
+        aria-pressed={Boolean(selected)}
       >
         {label}
       </button>
