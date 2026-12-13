@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { groupingHintIn } from "./grouping-motion";
 
 type GroupingWidgetProps = {
   title: string;
@@ -23,5 +24,21 @@ export function GroupingWidget({ title, hint, children, className }: GroupingWid
       </header>
       <div className="p-4">{children}</div>
     </aside>
+  );
+}
+
+type GroupingLiveHintProps = {
+  text: string;
+  className?: string;
+};
+
+/** The live region stays mounted. The fade key is on the span so a new line is announced. */
+export function GroupingLiveHint({ text, className }: GroupingLiveHintProps) {
+  return (
+    <p className={cn("mt-3 text-body-sm", className)} aria-live="polite">
+      <span key={text} className={groupingHintIn}>
+        {text}
+      </span>
+    </p>
   );
 }

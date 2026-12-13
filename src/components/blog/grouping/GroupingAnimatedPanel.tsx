@@ -10,6 +10,7 @@ type GroupingAnimatedPanelProps = {
   className?: string;
 };
 
+/** Key the animated node with `panelKey`. A parent that stays mounted would not replay the enter animation. */
 export function GroupingAnimatedPanel({ panelKey, children, className }: GroupingAnimatedPanelProps) {
   return (
     <div key={panelKey} className={cn(groupingPanelIn, className)}>
