@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,15 +21,16 @@ import {
   ROUTE_BANDS,
   ROUTE_CHECK_QUESTIONS,
   getRouteBand,
+  nextOptionScore,
   sumAnswers,
   type RouteBand,
 } from "@/components/blog/route-check/route-check-data";
 import {
   RouteCheckFinale,
   RouteCheckPanel,
+  RouteCheckScoreValue,
   routeCheckStepClass,
   staggerStyle,
-  useAnimatedScore,
 } from "@/components/blog/route-check/RouteCheckMotion";
 import { cn } from "@/lib/utils";
 
@@ -82,10 +83,23 @@ export function RouteCheckCalculator() {
 
   function selectAnswer(score: number) {
     setAnswers((prev) => {
+      if (prev[step] === score) return prev;
       const next = [...prev];
       next[step] = score;
       return next;
     });
+  }
+
+  function onOptionKeyDown(event: KeyboardEvent<HTMLButtonElement>, score: number) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const next = nextOptionScore(score, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectAnswer(next);
+    event.currentTarget.parentElement
+      ?.querySelector<HTMLButtonElement>(`[data-option-score="${next}"]`)
+      ?.focus({ preventScroll: true });
   }
 
   function startSurvey() {
@@ -126,6 +140,11 @@ export function RouteCheckCalculator() {
       title="Route Check"
       hint={phase === "intro" ? undefined : "10 questions · score out of 50"}
     >
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {phase === "results" && band && total !== null
+          ? `Your Route Check score is ${total} out of 50. ${band.label}. ${band.description}`
+          : ""}
+      </p>
       {phase === "intro" && (
         <RouteCheckPanel panelKey="intro">
           <RouteCheckIntro onStart={startSurvey} />
@@ -149,7 +168,7 @@ export function RouteCheckCalculator() {
                 aria-label="Survey progress"
               >
                 <div
-                  className="h-full rounded-full bg-[var(--color-accent)] transition-all duration-500 ease-out"
+                  className="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-500 ease-out"
                   style={{ width: `${((step + 1) / QUESTION_COUNT) * 100}%` }}
                 />
               </div>
@@ -157,23 +176,23 @@ export function RouteCheckCalculator() {
           </div>
 
           <RouteCheckPanel panelKey={`step-${step}`}>
-            <fieldset>
-              <legend className="text-body-lg font-semibold leading-snug text-[var(--color-text-primary)]">
+            <fieldset
+              role="radiogroup"
+              aria-labelledby={`${baseId}-question`}
+              aria-describedby={currentQuestion.hint ? `${baseId}-hint` : undefined}
+            >
+              <legend
+                id={`${baseId}-question`}
+                className="text-body-lg font-semibold leading-snug text-[var(--color-text-primary)]"
+              >
                 {currentQuestion.question}
               </legend>
               {currentQuestion.hint && (
-                <p className="mt-1 text-[0.8125rem] text-[var(--color-text-muted)]">
+                <p id={`${baseId}-hint`} className="mt-1 text-[0.8125rem] text-[var(--color-text-muted)]">
                   {currentQuestion.hint}
                 </p>
               )}
-              <div
-                className="mt-3 flex flex-col gap-2"
-                role="radiogroup"
-                aria-labelledby={`${baseId}-q-${step}`}
-              >
-                <span id={`${baseId}-q-${step}`} className="sr-only">
-                  {currentQuestion.question}
-                </span>
+              <div className="mt-3 flex flex-col gap-2">
                 {currentQuestion.options.map((label, index) => {
                   const score = index + 1;
                   const selected = currentAnswer === score;
@@ -182,8 +201,10 @@ export function RouteCheckCalculator() {
                       key={label}
                       type="button"
                       role="radio"
+                      data-option-score={score}
                       aria-checked={selected}
                       onClick={() => selectAnswer(score)}
+                      onKeyDown={(event) => onOptionKeyDown(event, score)}
                       style={staggerStyle(index, 45)}
                       className={cn(
                         routeCheckStepClass(),
@@ -332,10 +353,9 @@ type RouteCheckResultsProps = {
 
 function RouteCheckResults({ total, band, onRestart }: RouteCheckResultsProps) {
   const BandIcon = BAND_ICONS[band.id];
-  const animatedScore = useAnimatedScore(total, true);
 
   return (
-    <div aria-live="polite">
+    <div>
       <div
         className="overflow-hidden rounded-2xl border motion-safe:animate-[route-check-score-pop_0.55s_ease-out_both]"
         style={{
@@ -350,12 +370,11 @@ function RouteCheckResults({ total, band, onRestart }: RouteCheckResultsProps) {
             <p className="text-label text-[var(--color-text-muted)]">Your Route Check score</p>
 
             <div className="mt-1 flex items-baseline justify-center gap-1.5 sm:justify-start">
-              <span
+              <RouteCheckScoreValue
+                total={total}
                 className="text-[clamp(2.75rem,7vw,3.75rem)] font-semibold tabular-nums leading-none tracking-tight"
                 style={{ color: band.color }}
-              >
-                {animatedScore}
-              </span>
+              />
               <span className="text-h3 font-normal text-[var(--color-text-muted)]">/ 50</span>
             </div>
 

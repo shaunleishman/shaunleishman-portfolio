@@ -86,6 +86,7 @@ export type RouteBand = {
   color: string;
 };
 
+/** Integer totals run from 10 to 50. The bands meet at 20/21, 30/31, and 40/41. */
 export const ROUTE_BANDS: RouteBand[] = [
   {
     id: "heavy",
@@ -138,4 +139,23 @@ export function getRouteBandTone(bandId: RouteBand["id"]): RouteBandTone {
 export function sumAnswers(answers: Array<number | null>): number | null {
   if (answers.some((value) => value === null)) return null;
   return answers.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
+
+const OPTION_SCORE_MIN = 1;
+const OPTION_SCORE_MAX = 5;
+
+/**
+ * Next score for an unmodified arrow, Home, or End key.
+ * Arrows start from the focused option and wrap. Any other key returns null.
+ */
+export function nextOptionScore(focusedScore: number, key: string): number | null {
+  if (key === "Home") return OPTION_SCORE_MIN;
+  if (key === "End") return OPTION_SCORE_MAX;
+  if (key === "ArrowDown" || key === "ArrowRight") {
+    return focusedScore >= OPTION_SCORE_MAX ? OPTION_SCORE_MIN : focusedScore + 1;
+  }
+  if (key === "ArrowUp" || key === "ArrowLeft") {
+    return focusedScore <= OPTION_SCORE_MIN ? OPTION_SCORE_MAX : focusedScore - 1;
+  }
+  return null;
 }

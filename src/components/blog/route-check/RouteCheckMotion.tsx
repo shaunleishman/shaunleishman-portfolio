@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   getRouteBandTone,
@@ -31,7 +31,7 @@ export function RouteCheckPanel({
     <div
       key={panelKey}
       className={cn(
-        "motion-safe:animate-[route-check-enter_0.45s_ease-out]",
+        "motion-safe:animate-[route-check-enter_0.45s_ease-out_both]",
         className,
       )}
     >
@@ -40,40 +40,52 @@ export function RouteCheckPanel({
   );
 }
 
-export function useAnimatedScore(target: number, active: boolean) {
-  const [display, setDisplay] = useState(active ? 0 : target);
+const SCORE_COUNT_MS = 700;
 
-  useEffect(() => {
-    if (!active) {
-      setDisplay(target);
+/**
+ * Counts the total up over 700ms. The tick stays in this component so the
+ * results card does not re-render with it. Reduced motion shows the final
+ * total before paint and does not count.
+ */
+export function RouteCheckScoreValue({
+  total,
+  className,
+  style,
+}: {
+  total: number;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  const [display, setDisplay] = useState(0);
+
+  useLayoutEffect(() => {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      queueMicrotask(() => setDisplay(total));
       return;
     }
 
-    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReducedMotion) {
-      setDisplay(target);
-      return;
-    }
-
-    const duration = 700;
     const start = performance.now();
     let frame = 0;
 
     const tick = (now: number) => {
-      const progress = Math.min((now - start) / duration, 1);
+      const progress = Math.min((now - start) / SCORE_COUNT_MS, 1);
       const eased = 1 - (1 - progress) ** 3;
-      setDisplay(Math.round(eased * target));
+      setDisplay(Math.round(eased * total));
       if (progress < 1) {
         frame = requestAnimationFrame(tick);
       }
     };
 
-    setDisplay(0);
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [active, target]);
+  }, [total]);
 
-  return display;
+  return (
+    <span className={className} style={style}>
+      {display}
+    </span>
+  );
 }
 
 type RouteCheckFinaleProps = {
