@@ -17,12 +17,16 @@ export type AboutLifeWindow = {
   accent: string;
 };
 
+/**
+ * JPEG bytes. Keep the `.jpg` names: `X-Content-Type-Options: nosniff`
+ * rejects these files when the name ends in `.png`.
+ */
 export const aboutLifeWindows: readonly AboutLifeWindow[] = [
   {
     id: "music",
     label: "Music",
     alt: "Shaun performing live with guitar",
-    src: "/images/profile-personal.png",
+    src: "/images/profile-personal.jpg",
     icon: "music",
     accent: "#7c3aed",
   },
@@ -30,7 +34,7 @@ export const aboutLifeWindows: readonly AboutLifeWindow[] = [
     id: "diving",
     label: "Diving",
     alt: "Shaun in scuba gear with a dive buddy",
-    src: "/images/about/diving.png",
+    src: "/images/about/diving.jpg",
     icon: "diving",
     accent: "#0891b2",
   },
@@ -38,7 +42,7 @@ export const aboutLifeWindows: readonly AboutLifeWindow[] = [
     id: "skiing",
     label: "Skiing",
     alt: "Shaun skiing on a sunny powder day",
-    src: "/images/about/skiing.png",
+    src: "/images/about/skiing.jpg",
     icon: "skiing",
     accent: "#475569",
   },
@@ -46,7 +50,7 @@ export const aboutLifeWindows: readonly AboutLifeWindow[] = [
     id: "travel",
     label: "Travel",
     alt: "Shaun in the desert with mountains in the background",
-    src: "/images/about/travel.png",
+    src: "/images/about/travel.jpg",
     icon: "travel",
     accent: "#d97706",
   },
@@ -54,7 +58,7 @@ export const aboutLifeWindows: readonly AboutLifeWindow[] = [
     id: "gaming",
     label: "Gaming",
     alt: "Shaun at a gaming setup with mechanical keyboard and PC",
-    src: "/images/about/gaming.png",
+    src: "/images/about/gaming.jpg",
     icon: "gaming",
     accent: "#4f46e5",
   },
@@ -152,13 +156,33 @@ export const aboutBackgroundViews = {
 
 export const aboutBackgroundViewOrder: AboutBackgroundView[] = ["professional", "personal"];
 
+/**
+ * Next tab for an unmodified ArrowLeft, ArrowRight, Home, or End.
+ * Wraps. Any other key returns null so the caller can leave it alone.
+ */
+export function nextAboutBackgroundView(
+  current: AboutBackgroundView,
+  key: string,
+): AboutBackgroundView | null {
+  const index = aboutBackgroundViewOrder.indexOf(current);
+  if (index < 0) return null;
+  const count = aboutBackgroundViewOrder.length;
+
+  if (key === "ArrowRight") return aboutBackgroundViewOrder[(index + 1) % count];
+  if (key === "ArrowLeft") return aboutBackgroundViewOrder[(index - 1 + count) % count];
+  if (key === "Home") return aboutBackgroundViewOrder[0];
+  if (key === "End") return aboutBackgroundViewOrder[count - 1];
+  return null;
+}
+
 export const aboutProfilePhotos = {
   professional: {
+    // JPEG bytes. next/image sniffs this file. profile.jpg is a different photo.
     src: "/images/profile.png",
     alt: `${siteConfig.name}, UX/UI designer`,
   },
   personal: {
-    src: "/images/profile-personal.png",
+    src: "/images/profile-personal.jpg",
     alt: `${siteConfig.name} performing live with guitar`,
   },
 } as const satisfies Record<AboutBackgroundView, { src: string; alt: string }>;

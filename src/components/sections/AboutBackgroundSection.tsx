@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import Image from "next/image";
 import {
   aboutBackgroundViewOrder,
   aboutBackgroundViews,
   aboutProfilePhotos,
   eyesOfHome,
+  nextAboutBackgroundView,
   type AboutBackgroundView,
 } from "@/content/about";
 import { siteConfig } from "@/content/projects";
@@ -24,14 +25,26 @@ export function AboutBackgroundSection() {
   const activeTabIndex = aboutBackgroundViewOrder.indexOf(activeView);
   const tabCount = aboutBackgroundViewOrder.length;
 
+  const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const next = nextAboutBackgroundView(activeView, event.key);
+    if (!next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setActiveView(next);
+    const tab = document.getElementById(`about-tab-${next}`);
+    if (tab instanceof HTMLButtonElement) tab.focus({ preventScroll: true });
+  };
+
   return (
-    <section className="section-padding bg-white">
+    <section className="section-padding bg-white" data-analytics-section="about-background">
       <div className="container-site">
         <Reveal delay={80}>
           <div className="mb-10 flex justify-center md:mb-12">
             <div
               role="tablist"
               aria-label="About me views"
+              onKeyDown={onTabListKeyDown}
               className="relative grid min-w-[17.5rem] grid-cols-2 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-muted)] p-1 sm:min-w-[19rem]"
             >
               <div
@@ -73,11 +86,7 @@ export function AboutBackgroundSection() {
 
         <div className="grid items-start gap-12 lg:grid-cols-[280px_1fr] lg:gap-16">
           <Reveal variant="scale" delay={100}>
-            <div
-              className="relative aspect-square max-w-[280px] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-neutral-100"
-              role="img"
-              aria-label={aboutProfilePhotos[activeView].alt}
-            >
+            <div className="relative aspect-square max-w-[280px] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-neutral-100">
               {aboutBackgroundViewOrder.map((viewId) => {
                 const photo = aboutProfilePhotos[viewId];
                 const visible = activeView === viewId;
@@ -86,16 +95,16 @@ export function AboutBackgroundSection() {
                   <Image
                     key={viewId}
                     src={photo.src}
-                    alt={photo.alt}
+                    alt={visible ? photo.alt : ""}
                     width={1024}
                     height={1024}
-                    priority={viewId === "professional"}
+                    preload={viewId === "professional"}
                     sizes="280px"
                     className={cn(
                       "absolute inset-0 h-full w-full object-cover object-center motion-safe:transition-opacity motion-safe:duration-500 motion-safe:ease-out",
                       visible ? "opacity-100" : "pointer-events-none opacity-0",
                     )}
-                    aria-hidden={!visible}
+                    aria-hidden={visible ? undefined : true}
                   />
                 );
               })}
