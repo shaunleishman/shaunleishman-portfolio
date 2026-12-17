@@ -12,6 +12,8 @@ export function DownloadCvButton() {
     setStatus("preparing");
     try {
       await downloadCvPdf();
+    } catch {
+      // A failed save returns to "Download CV". Do not add an error message.
     } finally {
       setStatus("idle");
     }

@@ -1,9 +1,11 @@
 "use client";
 
 import { Check, Download, Loader2 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadCvPdf } from "@/components/cv/downloadCvPdf";
 import { cn } from "@/lib/utils";
+
+const CONFIRM_MS = 2000;
 
 type CvDownloadIconButtonProps = {
   className?: string;
@@ -11,14 +13,34 @@ type CvDownloadIconButtonProps = {
 
 export function CvDownloadIconButton({ className }: CvDownloadIconButtonProps) {
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
+  const requestIdRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const handleDownload = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
     setStatus("loading");
     try {
       await downloadCvPdf();
+      if (requestId !== requestIdRef.current) return;
       setStatus("done");
-      window.setTimeout(() => setStatus("idle"), 2000);
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        if (requestId !== requestIdRef.current) return;
+        setStatus("idle");
+      }, CONFIRM_MS);
     } catch {
+      if (requestId !== requestIdRef.current) return;
       setStatus("idle");
     }
   }, []);

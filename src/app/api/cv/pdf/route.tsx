@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
-import { renderToBuffer } from "@react-pdf/renderer";
-import { CvPdfDocument } from "@/components/cv/CvPdfDocument";
-import { getCvPdfFilename } from "@/content/cv";
+import { getCvPdfBuffer } from "@/lib/cv-pdf-buffer";
+import { getCvPdfFilename } from "@/lib/cv-pdf-filename";
 
 export const runtime = "nodejs";
 
 export async function GET() {
   try {
-    const buffer = await renderToBuffer(<CvPdfDocument />);
+    const buffer = await getCvPdfBuffer();
 
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
