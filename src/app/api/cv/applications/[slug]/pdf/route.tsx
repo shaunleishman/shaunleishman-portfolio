@@ -6,6 +6,8 @@ import {
   getApplicationCvPdfFilename,
 } from "@/content/applications";
 import { getApplicationCvContent } from "@/content/application-cvs";
+import { siteConfig } from "@/content/projects";
+import { getCachedPdfBuffer } from "@/lib/application-pdf-cache";
 
 export const runtime = "nodejs";
 
@@ -23,8 +25,18 @@ export async function GET(_request: Request, context: RouteContext) {
   }
 
   try {
-    const buffer = await renderToBuffer(
-      <CvPdfDocument content={content} density="compact" />,
+    // The filename month is outside this stamp. Quote stays in so a quote edit renders again.
+    const stamp = JSON.stringify({
+      kind: "application-cv",
+      slug,
+      density: "compact",
+      content,
+      name: siteConfig.name,
+      quote: siteConfig.quote,
+      brand: siteConfig.brand,
+    });
+    const buffer = await getCachedPdfBuffer(stamp, () =>
+      renderToBuffer(<CvPdfDocument content={content} density="compact" />),
     );
 
     return new NextResponse(new Uint8Array(buffer), {

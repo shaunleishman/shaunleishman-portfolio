@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { CoverLetterPdfDocument } from "@/components/cv/CoverLetterPdfDocument";
 import {
+  coverLetterShared,
   getApplicationBySlug,
   getCoverLetterPdfFilename,
 } from "@/content/applications";
+import { siteConfig } from "@/content/projects";
+import { getCachedPdfBuffer } from "@/lib/application-pdf-cache";
 
 export const runtime = "nodejs";
 
@@ -21,7 +24,23 @@ export async function GET(_request: Request, context: RouteContext) {
   }
 
   try {
-    const buffer = await renderToBuffer(<CoverLetterPdfDocument letter={application} />);
+    // The filename month is outside this stamp. A new month must not render again.
+    const stamp = JSON.stringify({
+      kind: "cover-letter",
+      slug: application.slug,
+      company: application.company,
+      jobTitle: application.jobTitle,
+      roleMeta: application.roleMeta,
+      greeting: application.greeting ?? "",
+      paragraphs: application.paragraphs ?? [],
+      closing: application.closing ?? "",
+      shared: coverLetterShared,
+      name: siteConfig.name,
+      brand: siteConfig.brand,
+    });
+    const buffer = await getCachedPdfBuffer(stamp, () =>
+      renderToBuffer(<CoverLetterPdfDocument letter={application} />),
+    );
 
     return new NextResponse(new Uint8Array(buffer), {
       headers: {

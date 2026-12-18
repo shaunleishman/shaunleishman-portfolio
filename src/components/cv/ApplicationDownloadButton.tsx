@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, FileText, X } from "lucide-react";
-import { useCallback, useEffect, useId, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { downloadApplicationCvPdf } from "@/components/cv/downloadApplicationCvPdf";
 import { downloadCoverLetterPdf } from "@/components/cv/downloadCoverLetterPdf";
 import {
@@ -16,16 +16,18 @@ type ApplicationDownloadButtonProps = {
   className?: string;
 };
 
-type PreparingKind = ApplicationDocumentKind | "primary" | null;
-
 const DOC_LABELS: Record<ApplicationDocumentKind, string> = {
   cv: "CV",
   "cover-letter": "Cover letter",
 };
 
-async function downloadDocument(kind: ApplicationDocumentKind, slug: string) {
+async function downloadDocument(
+  kind: ApplicationDocumentKind,
+  slug: string,
+  cvMode: Application["cvMode"],
+) {
   if (kind === "cv") {
-    await downloadApplicationCvPdf(slug);
+    await downloadApplicationCvPdf(slug, cvMode);
     return;
   }
   await downloadCoverLetterPdf(slug);
@@ -37,19 +39,29 @@ export function ApplicationDownloadButton({
 }: ApplicationDownloadButtonProps) {
   const docs = getAvailableDocuments(application);
   const [modalOpen, setModalOpen] = useState(false);
-  const [preparing, setPreparing] = useState<PreparingKind>(null);
+  const pendingCounts = useRef(new Map<string, number>());
+  const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(() => new Set());
   const titleId = useId();
 
+  const changePending = useCallback((key: string, delta: number) => {
+    const counts = pendingCounts.current;
+    const nextCount = (counts.get(key) ?? 0) + delta;
+    if (nextCount <= 0) counts.delete(key);
+    else counts.set(key, nextCount);
+    setBusyKeys(new Set(counts.keys()));
+  }, []);
+
   const runDownload = useCallback(
-    async (kind: ApplicationDocumentKind, preparingKey: PreparingKind = kind) => {
-      setPreparing(preparingKey);
+    async (kind: ApplicationDocumentKind, preparingKey: string = kind) => {
+      // Count in-flight saves per button. One finishing must not clear another.
+      changePending(preparingKey, 1);
       try {
-        await downloadDocument(kind, application.slug);
+        await downloadDocument(kind, application.slug, application.cvMode);
       } finally {
-        setPreparing(null);
+        changePending(preparingKey, -1);
       }
     },
-    [application.slug],
+    [application.cvMode, application.slug, changePending],
   );
 
   const handlePrimaryClick = useCallback(
@@ -81,7 +93,7 @@ export function ApplicationDownloadButton({
     return null;
   }
 
-  const primaryBusy = preparing === "primary";
+  const primaryBusy = busyKeys.has("primary");
 
   return (
     <>
@@ -142,7 +154,7 @@ export function ApplicationDownloadButton({
 
             <ul className="space-y-3 p-5">
               {docs.map((kind) => {
-                const busy = preparing === kind;
+                const busy = busyKeys.has(kind);
                 return (
                   <li
                     key={kind}

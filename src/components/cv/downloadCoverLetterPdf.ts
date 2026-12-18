@@ -1,24 +1,11 @@
-import { getApplicationBySlug, getCoverLetterPdfFilename } from "@/content/applications";
+import { savePdfFromResponse, shareDownload } from "@/components/cv/savePdfBlob";
 
-export async function downloadCoverLetterPdf(slug: string) {
-  const application = getApplicationBySlug(slug);
-  if (!application?.hasCoverLetter) {
-    throw new Error("Cover letter not found");
-  }
-
-  const response = await fetch(`/api/cv/cover-letter/${slug}/pdf`, { cache: "no-store" });
-
-  if (!response.ok) {
-    throw new Error("PDF generation failed");
-  }
-
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = getCoverLetterPdfFilename(application);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+export function downloadCoverLetterPdf(slug: string) {
+  return shareDownload(`cover-letter:${slug}`, async () => {
+    const response = await fetch(`/api/cv/cover-letter/${encodeURIComponent(slug)}/pdf`, {
+      cache: "no-store",
+    });
+    // The saved name is the response Content-Disposition, which matches the route.
+    await savePdfFromResponse(response, "cover-letter.pdf");
+  });
 }

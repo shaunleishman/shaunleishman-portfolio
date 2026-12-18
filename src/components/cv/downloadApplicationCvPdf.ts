@@ -1,32 +1,18 @@
-import {
-  getApplicationBySlug,
-  getApplicationCvPdfFilename,
-} from "@/content/applications";
-import { downloadCvPdf } from "@/components/cv/downloadCvPdf";
+import type { ApplicationCvMode } from "@/content/applications";
+import { savePdfFromResponse, shareDownload } from "@/components/cv/savePdfBlob";
 
-export async function downloadApplicationCvPdf(slug: string) {
-  const application = getApplicationBySlug(slug);
-  if (!application?.hasCv) {
-    throw new Error("Application CV not found");
+export function downloadApplicationCvPdf(slug: string, cvMode: ApplicationCvMode | undefined) {
+  if (cvMode !== "tailored") {
+    return shareDownload("shared-cv", async () => {
+      const response = await fetch("/api/cv/pdf", { cache: "no-store" });
+      await savePdfFromResponse(response, "cv.pdf");
+    });
   }
 
-  if (application.cvMode !== "tailored") {
-    await downloadCvPdf();
-    return;
-  }
-
-  const response = await fetch(`/api/cv/applications/${slug}/pdf`, { cache: "no-store" });
-  if (!response.ok) {
-    throw new Error("PDF generation failed");
-  }
-
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = getApplicationCvPdfFilename(application);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  return shareDownload(`application-cv:${slug}`, async () => {
+    const response = await fetch(`/api/cv/applications/${encodeURIComponent(slug)}/pdf`, {
+      cache: "no-store",
+    });
+    await savePdfFromResponse(response, "cv.pdf");
+  });
 }
