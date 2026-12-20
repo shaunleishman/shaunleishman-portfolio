@@ -5,6 +5,16 @@ export function hasBlobStorage(): boolean {
 }
 
 export async function readJsonFromBlob(pathname: string): Promise<unknown | null> {
+  try {
+    return await readJsonFromBlobOrThrow(pathname);
+  } catch (error) {
+    console.error(`[blob] Failed to read ${pathname}`, error);
+    return null;
+  }
+}
+
+/** Missing blob returns null. A failed read throws so a write cannot replace the store with a fallback copy. */
+export async function readJsonFromBlobOrThrow(pathname: string): Promise<unknown | null> {
   if (!hasBlobStorage()) return null;
 
   try {
@@ -16,8 +26,7 @@ export async function readJsonFromBlob(pathname: string): Promise<unknown | null
   } catch (error) {
     // Missing file is expected on first write.
     if (error instanceof BlobNotFoundError) return null;
-    console.error(`[blob] Failed to read ${pathname}`, error);
-    return null;
+    throw error;
   }
 }
 

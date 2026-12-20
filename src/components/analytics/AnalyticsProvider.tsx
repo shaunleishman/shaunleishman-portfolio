@@ -11,67 +11,79 @@ import {
   SCROLL_BAND_COUNT,
 } from "@/lib/analytics-heatmap-types";
 import { isArticlePath } from "@/lib/analytics-paths";
-
-function getSessionId(): string {
-  if (typeof window === "undefined") return "";
-  let id = sessionStorage.getItem("analytics_session");
-  if (!id) {
-    id = crypto.randomUUID();
-    sessionStorage.setItem("analytics_session", id);
-  }
-  return id;
-}
+import { getAnalyticsSessionId } from "@/lib/analytics-session";
 
 function isTrackablePath(path: string): boolean {
   return !path.startsWith("/metrics") && !path.startsWith("/internal/");
 }
 
+type PassiveEventType =
+  | "pageview"
+  | "scroll"
+  | "section_view"
+  | "exit"
+  | "scroll_band"
+  | "heatmap_dwell"
+  | "click_map"
+  | "page_meta";
+
 async function track(
-  type:
-    | "pageview"
-    | "scroll"
-    | "section_view"
-    | "exit"
-    | "scroll_band"
-    | "heatmap_dwell"
-    | "click_map"
-    | "page_meta",
+  path: string,
+  type: PassiveEventType,
   metadata?: Record<string, string | number>,
 ) {
-  const sessionId = getSessionId();
+  const sessionId = getAnalyticsSessionId();
   if (!sessionId) return;
-
-  const path = window.location.pathname;
   if (!isTrackablePath(path) && type !== "exit") return;
 
-  await fetch("/api/analytics", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sessionId,
-      type,
-      path,
-      metadata,
-    }),
-    keepalive: type === "exit" || type === "heatmap_dwell" || type === "click_map" || type === "page_meta",
-  });
+  try {
+    await fetch("/api/analytics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId,
+        type,
+        path,
+        metadata,
+      }),
+      keepalive: type === "exit" || type === "heatmap_dwell" || type === "click_map" || type === "page_meta",
+    });
+  } catch {
+    /* analytics is best-effort */
+  }
 }
 
 async function trackBatch(
+  path: string,
   events: { type: "heatmap_dwell"; metadata: Record<string, string | number> }[],
 ) {
   if (events.length === 0) return;
 
-  const sessionId = getSessionId();
-  const path = window.location.pathname;
+  const sessionId = getAnalyticsSessionId();
   if (!sessionId || !isTrackablePath(path)) return;
 
-  await fetch("/api/analytics", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId, path, events }),
-    keepalive: true,
-  });
+  try {
+    await fetch("/api/analytics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, path, events }),
+      keepalive: true,
+    });
+  } catch {
+    /* analytics is best-effort */
+  }
+}
+
+function sectionMeetsViewThreshold(element: Element): boolean {
+  const rect = element.getBoundingClientRect();
+  if (rect.height <= 0) return false;
+
+  const visible = Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0);
+  if (visible <= 0) return false;
+  if (visible / rect.height >= 0.4) return true;
+
+  // A section taller than 2.5 viewports can never reach a 0.4 intersection ratio.
+  return rect.height > window.innerHeight * 2.5 && visible >= window.innerHeight * 0.6;
 }
 
 const MOUSE_SAMPLE_MS = 100;
@@ -102,6 +114,10 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (skipTracking) return;
 
+    // Capture the path that mounted these listeners. Cleanup and in-flight
+    // beacons must not read window.location after a client navigation.
+    const pagePath = pathname;
+
     scrollTracked.current = new Set();
     scrollBandsTracked.current = new Set();
     dwellAccumulator.current = new Map();
@@ -112,8 +128,8 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
     // Blog article pageviews are recorded once via /api/blog/engagement and
     // mirrored into the analytics store. Skip here so consenting visitors are
     // not counted twice.
-    if (!isArticlePath(pathname)) {
-      track("pageview");
+    if (!isArticlePath(pagePath)) {
+      void track(pagePath, "pageview");
     }
 
     const sendPageMeta = () => {
@@ -121,7 +137,7 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
       pageMetaSent.current = true;
       const pageWidth = document.documentElement.clientWidth;
       const pageHeight = document.documentElement.scrollHeight;
-      void track("page_meta", { pageWidth, pageHeight });
+      void track(pagePath, "page_meta", { pageWidth, pageHeight });
     };
 
     const flushDwell = () => {
@@ -134,6 +150,7 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
       const pageHeight = document.documentElement.scrollHeight;
 
       void trackBatch(
+        pagePath,
         entries.map(([key, dwellMs]) => {
           const [cellX, cellY] = key.split(":").map(Number);
           return {
@@ -168,6 +185,18 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
       activeCellRef.current = key;
     };
 
+    const pendingSections = new Set<Element>();
+
+    const considerSection = (element: Element) => {
+      const section = element.getAttribute("data-analytics-section");
+      if (!section || !pendingSections.has(element)) return;
+      if (!sectionMeetsViewThreshold(element)) return;
+
+      pendingSections.delete(element);
+      observerRef.current?.unobserve(element);
+      void track(pagePath, "section_view", { section });
+    };
+
     const handleScroll = () => {
       const docHeight = document.documentElement.scrollHeight - window.innerHeight;
       const scrollPercent = docHeight > 0 ? Math.round((window.scrollY / docHeight) * 100) : 0;
@@ -176,7 +205,7 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
       milestones.forEach((m) => {
         if (scrollPercent >= m && !scrollTracked.current.has(m)) {
           scrollTracked.current.add(m);
-          track("scroll", { depth: `${m}%` });
+          void track(pagePath, "scroll", { depth: `${m}%` });
         }
       });
 
@@ -186,8 +215,12 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
       );
       if (!scrollBandsTracked.current.has(band)) {
         scrollBandsTracked.current.add(band);
-        track("scroll_band", { band });
+        void track(pagePath, "scroll_band", { band });
       }
+
+      pendingSections.forEach((element) => {
+        considerSection(element);
+      });
     };
 
     const handleMouseMove = (event: MouseEvent) => {
@@ -207,7 +240,7 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
       const pageWidth = document.documentElement.clientWidth;
       const pageHeight = document.documentElement.scrollHeight;
 
-      void track("click_map", { cellX, cellY, pageWidth, pageHeight });
+      void track(pagePath, "click_map", { cellX, cellY, pageWidth, pageHeight });
     };
 
     const handleMouseLeave = () => {
@@ -228,7 +261,7 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
         );
       }
       flushDwell();
-      track("exit");
+      void track(pagePath, "exit");
     };
 
     window.addEventListener("scroll", handleScroll, { passive: true });
@@ -253,20 +286,18 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
     observerRef.current = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const section = entry.target.getAttribute("data-analytics-section");
-            if (section) {
-              track("section_view", { section });
-              observerRef.current?.unobserve(entry.target);
-            }
-          }
+          considerSection(entry.target);
         });
       },
-      { threshold: 0.4 },
+      { threshold: [0, 0.4] },
     );
 
     document.querySelectorAll("[data-analytics-section]").forEach((el) => {
+      pendingSections.add(el);
       observerRef.current?.observe(el);
+    });
+    pendingSections.forEach((element) => {
+      considerSection(element);
     });
 
     return () => {

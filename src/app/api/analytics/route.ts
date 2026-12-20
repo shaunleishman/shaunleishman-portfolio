@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeEventAsync, writeEventsAsync, getAnalyticsSummary, readEventsAsync } from "@/lib/analytics";
+import { writeEventAsync, writeEventsAsync } from "@/lib/analytics";
 import { normalizeAnalyticsPath } from "@/lib/analytics-paths";
 import { METRICS_COOKIE_NAME } from "@/lib/metrics-config";
 import { verifyMetricsPassword, verifyMetricsSessionToken } from "@/lib/metrics-auth";
 import { isMetricsOwnerRequest } from "@/lib/metrics-tracking-exclusion";
 import { clientIpFromRequest, rateLimit } from "@/lib/rate-limit";
+import { getAnalyticsSummary } from "@/lib/analytics";
 import crypto from "crypto";
 
 const VALID_TYPES = [
@@ -21,9 +22,38 @@ const VALID_TYPES = [
   "blog_share",
 ] as const;
 
+const MAX_SESSION_ID_LENGTH = 80;
+const MAX_PATH_LENGTH = 500;
+const MAX_METADATA_KEYS = 20;
+const MAX_METADATA_KEY_LENGTH = 40;
+const MAX_METADATA_VALUE_LENGTH = 2000;
+
+function sanitizeMetadata(raw: unknown): Record<string, string | number> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+
+  const metadata: Record<string, string | number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(metadata).length >= MAX_METADATA_KEYS) break;
+    if (!key || key.length > MAX_METADATA_KEY_LENGTH) continue;
+    if (typeof value === "string") {
+      metadata[key] = value.slice(0, MAX_METADATA_VALUE_LENGTH);
+    } else if (typeof value === "number" && Number.isFinite(value)) {
+      metadata[key] = value;
+    }
+  }
+
+  return Object.keys(metadata).length > 0 ? metadata : undefined;
+}
+
 function normalizeEvent(raw: Record<string, unknown>) {
   const { sessionId, type, path, metadata } = raw;
   if (typeof sessionId !== "string" || typeof type !== "string" || typeof path !== "string") {
+    return null;
+  }
+  if (!sessionId || sessionId.length > MAX_SESSION_ID_LENGTH) {
+    return null;
+  }
+  if (!path || path.length > MAX_PATH_LENGTH) {
     return null;
   }
   if (!VALID_TYPES.includes(type as (typeof VALID_TYPES)[number])) {
@@ -36,7 +66,7 @@ function normalizeEvent(raw: Record<string, unknown>) {
     type: type as (typeof VALID_TYPES)[number],
     path: normalizeAnalyticsPath(path),
     timestamp: new Date().toISOString(),
-    metadata: metadata as Record<string, string | number> | undefined,
+    metadata: sanitizeMetadata(metadata),
   };
 }
 
@@ -78,20 +108,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Missing or invalid fields" }, { status: 400 });
     }
 
-    if (event.type === "blog_like") {
-      const events = await readEventsAsync();
-      const alreadyLiked = events.some(
-        (existing) =>
-          existing.type === "blog_like" &&
-          existing.path === event.path &&
-          existing.sessionId === event.sessionId,
-      );
-      if (alreadyLiked) {
-        return NextResponse.json({ ok: true, duplicate: true });
-      }
+    const result = await writeEventAsync(event);
+    if (result.duplicate) {
+      return NextResponse.json({ ok: true, duplicate: true });
     }
 
-    await writeEventAsync(event);
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "Server error" }, { status: 500 });

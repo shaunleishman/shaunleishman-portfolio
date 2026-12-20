@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { AnalyticsEvent } from "@/lib/analytics-types";
-import { hasBlobStorage, readJsonFromBlob, writeJsonToBlob } from "@/lib/blob-storage";
+import { hasBlobStorage, readJsonFromBlobOrThrow, writeJsonToBlob } from "@/lib/blob-storage";
 
 const BLOB_PATHNAME = "analytics-events.json";
 
@@ -12,6 +12,17 @@ const TMP_FILE = path.join(TMP_DIR, "analytics.json");
 
 /** Safety cap — raised for long-term retention; oldest events drop only above this. */
 const MAX_EVENTS = 500_000;
+
+let analyticsWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueAnalyticsWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = analyticsWriteQueue.then(task, task);
+  analyticsWriteQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 function localFilePath(): string {
   return process.env.VERCEL ? TMP_FILE : LOCAL_FILE;
@@ -61,13 +72,13 @@ function readStoreFromLocalSync(): AnalyticsEvent[] {
 function writeStoreToLocalSync(events: AnalyticsEvent[]) {
   const filePath = localFilePath();
   ensureLocalFile(filePath);
-  fs.writeFileSync(filePath, JSON.stringify(trimEvents(events), null, 2));
+  fs.writeFileSync(filePath, JSON.stringify(trimEvents(events)));
 }
 
 async function readStoreFromBlob(): Promise<AnalyticsEvent[] | null> {
   if (!hasBlobStorage()) return null;
 
-  const raw = await readJsonFromBlob(BLOB_PATHNAME);
+  const raw = await readJsonFromBlobOrThrow(BLOB_PATHNAME);
   if (raw === null) return null;
   return normalizeEvents(raw);
 }
@@ -104,7 +115,7 @@ async function writeAnalyticsEvents(events: AnalyticsEvent[]) {
   }
 }
 
-export async function readAnalyticsEvents(): Promise<AnalyticsEvent[]> {
+async function loadAnalyticsEvents(): Promise<AnalyticsEvent[]> {
   const blobEvents = await readStoreFromBlob();
   if (blobEvents !== null) {
     const merged = await mergeLegacyLocalEvents(blobEvents);
@@ -117,18 +128,47 @@ export async function readAnalyticsEvents(): Promise<AnalyticsEvent[]> {
   return readStoreFromLocalSync();
 }
 
+export async function readAnalyticsEvents(): Promise<AnalyticsEvent[]> {
+  await analyticsWriteQueue;
+  return loadAnalyticsEvents();
+}
+
 export function readAnalyticsEventsSync(): AnalyticsEvent[] {
   return readStoreFromLocalSync();
+}
+
+function isDuplicateBlogLike(events: AnalyticsEvent[], event: AnalyticsEvent): boolean {
+  return (
+    event.type === "blog_like" &&
+    events.some(
+      (existing) =>
+        existing.type === "blog_like" &&
+        existing.path === event.path &&
+        existing.sessionId === event.sessionId,
+    )
+  );
 }
 
 export async function appendAnalyticsEvents(batch: AnalyticsEvent[]): Promise<void> {
   if (batch.length === 0) return;
 
-  const events = await readAnalyticsEvents();
-  events.push(...batch);
-  await writeAnalyticsEvents(events);
+  await enqueueAnalyticsWrite(async () => {
+    const events = await loadAnalyticsEvents();
+    events.push(...batch);
+    await writeAnalyticsEvents(events);
+  });
 }
 
-export async function appendAnalyticsEvent(event: AnalyticsEvent): Promise<void> {
-  await appendAnalyticsEvents([event]);
+export async function appendAnalyticsEvent(
+  event: AnalyticsEvent,
+): Promise<{ duplicate: boolean }> {
+  return enqueueAnalyticsWrite(async () => {
+    const events = await loadAnalyticsEvents();
+    if (isDuplicateBlogLike(events, event)) {
+      return { duplicate: true };
+    }
+    events.push(event);
+    await writeAnalyticsEvents(events);
+    return { duplicate: false };
+  });
 }
