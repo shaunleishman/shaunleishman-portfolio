@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AnalyticsSummary } from "@/lib/analytics";
 import type { AnalyticsPeriod } from "@/lib/analytics-period";
 import { MetricsPageFilter } from "@/components/metrics/MetricsPageFilter";
 import { MetricsPeriodFilter } from "@/components/metrics/MetricsPeriodFilter";
 import { AdminShell } from "@/components/admin/AdminShell";
+import { useMetricsGet } from "@/hooks/useMetricsGet";
 
 type MetricsMapsPageProps = {
   title: string;
@@ -14,50 +15,42 @@ type MetricsMapsPageProps = {
 };
 
 export function MetricsMapsPage({ title, description, children }: MetricsMapsPageProps) {
-  const [data, setData] = useState<AnalyticsSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  return (
+    <AdminShell title={title} description={description}>
+      <MetricsMapsBody>{children}</MetricsMapsBody>
+    </AdminShell>
+  );
+}
+
+/** Mounted only after AdminShell has a session, so the first summary GET is not a 401. */
+function MetricsMapsBody({
+  children,
+}: {
+  children: (props: { path: string; period: AnalyticsPeriod }) => ReactNode;
+}) {
   const [filterPath, setFilterPath] = useState("all");
   const [filterPeriod, setFilterPeriod] = useState<AnalyticsPeriod>("28d");
 
-  const loadSummary = useCallback(async () => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (filterPath !== "all") params.set("path", filterPath);
-    params.set("period", filterPeriod);
-    const query = params.toString();
-
-    const res = await fetch(`/api/metrics/summary?${query}`, {
-      credentials: "include",
-    });
-    if (res.ok) {
-      setData(await res.json());
-    } else {
-      setData(null);
-    }
-    setLoading(false);
-  }, [filterPath, filterPeriod]);
-
-  useEffect(() => {
-    void loadSummary();
-  }, [loadSummary]);
+  const params = new URLSearchParams();
+  if (filterPath !== "all") params.set("path", filterPath);
+  params.set("period", filterPeriod);
+  const { data, loading } = useMetricsGet<AnalyticsSummary>(
+    `/api/metrics/summary?${params.toString()}`,
+  );
 
   const mapPath =
     filterPath !== "all" ? filterPath : data?.topPages[0]?.path ?? data?.paths[0] ?? "/";
 
-  return (
-    <AdminShell title={title} description={description}>
-      {loading && !data ? (
-        <p className="text-body-sm text-[var(--color-text-muted)]">Loading maps…</p>
-      ) : data ? (
-        <>
-          <div className="mb-8 space-y-6 rounded-2xl border border-[var(--color-border)] bg-white p-5">
-            <MetricsPeriodFilter value={filterPeriod} onChange={setFilterPeriod} />
-            <MetricsPageFilter paths={data.paths} value={filterPath} onChange={setFilterPath} />
-          </div>
+  return loading && !data ? (
+    <p className="text-body-sm text-[var(--color-text-muted)]">Loading maps…</p>
+  ) : data ? (
+    <>
+      <div className="mb-8 space-y-6 rounded-2xl border border-[var(--color-border)] bg-white p-5">
+        <MetricsPeriodFilter value={filterPeriod} onChange={setFilterPeriod} />
+        <MetricsPageFilter paths={data.paths} value={filterPath} onChange={setFilterPath} />
+      </div>
 
-          {children({ path: mapPath, period: filterPeriod })}
-        </>
-      ) : null}
-    </AdminShell>
-  );
+      {children({ path: mapPath, period: filterPeriod })}
+    </>
+  ) : null;
 }

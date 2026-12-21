@@ -18,6 +18,18 @@ const SORT_OPTIONS: { value: ContentSortKey; label: string }[] = [
 ];
 
 export default function MetricsContentPage() {
+  return (
+    <AdminShell
+      title="Content"
+      description="Compare projects and articles like a catalogue. Sort by views, viewers, likes, shares, or date."
+    >
+      <ContentBody />
+    </AdminShell>
+  );
+}
+
+/** Mounted only after AdminShell has a session, so the first dashboard GET is not a 401. */
+function ContentBody() {
   const [period, setPeriod] = useState<AnalyticsPeriod>("28d");
   const [sort, setSort] = useState<ContentSortKey>("views");
   const [tab, setTab] = useState<"projects" | "articles">("projects");
@@ -28,10 +40,7 @@ export default function MetricsContentPage() {
   const sortLabel = SORT_OPTIONS.find((o) => o.value === sort)?.label ?? "Views";
 
   return (
-    <AdminShell
-      title="Content"
-      description="Compare projects and articles like a catalogue. Sort by views, viewers, likes, shares, or date."
-    >
+    <>
       <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-[var(--color-border)] bg-white p-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Content type">
           {(["projects", "articles"] as const).map((key) => (
@@ -83,6 +92,6 @@ export default function MetricsContentPage() {
           <MetricsContentTable rows={rows} sortLabel={sortLabel} />
         </section>
       )}
-    </AdminShell>
+    </>
   );
 }

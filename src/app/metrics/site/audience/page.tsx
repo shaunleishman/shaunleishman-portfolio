@@ -19,16 +19,25 @@ const METRIC_OPTIONS: AudienceMetricKey[] = [
 ];
 
 export default function MetricsAudiencePage() {
+  return (
+    <AdminShell
+      title="Audience"
+      description="Track how people engage over time, including viewers, project and article reach, depth per session, and shares."
+    >
+      <AudienceBody />
+    </AdminShell>
+  );
+}
+
+/** Mounted only after AdminShell has a session, so the first dashboard GET is not a 401. */
+function AudienceBody() {
   const [period, setPeriod] = useState<AnalyticsPeriod>("28d");
   const [metric, setMetric] = useState<AudienceMetricKey>("active_viewers");
 
   const { data, loading } = useMetricsDashboard({ period, metric });
 
   return (
-    <AdminShell
-      title="Audience"
-      description="Track how people engage over time, including viewers, project and article reach, depth per session, and shares."
-    >
+    <>
       <div className="mb-6 flex flex-col gap-4 rounded-2xl border border-[var(--color-border)] bg-white p-5 sm:flex-row sm:items-end">
         <div className="flex-1">
           <label htmlFor="audience-metric" className="mb-1.5 block text-label text-[var(--color-text-muted)]">
@@ -79,6 +88,6 @@ export default function MetricsAudiencePage() {
           </section>
         </>
       ) : null}
-    </AdminShell>
+    </>
   );
 }
