@@ -24,6 +24,19 @@ import { buildPriorityRankMap, EFFORT_LABELS, getQuickWins, sortFindingsByPriori
 const FINDINGS_INITIAL_VISIBLE = 6;
 const SEVERE_PROBLEMS_COUNT = 2;
 
+/** Open a mounted finding card, or scroll to it when it is already open. */
+function revealFindingCard(findingId: string) {
+  const el = document.getElementById(findingId);
+  if (!el) return false;
+  const toggle = el.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  if (toggle?.getAttribute("aria-expanded") === "false") {
+    toggle.click();
+  } else {
+    scrollIntoReportViewport(el);
+  }
+  return true;
+}
+
 const SEVERITY_RANK: Record<Severity, number> = {
   critical: 3,
   high: 2,
@@ -105,8 +118,10 @@ export function HeuristicEvaluationReport({
   const fixNowCount = actionPlan.filter((item) => item.priority === "fix_now").length;
   const [severityFilter, setSeverityFilter] = useState<FindingsSeverityFilterValue>("all");
   const [findingsExpanded, setFindingsExpanded] = useState(false);
+  const [animateRevealedFindings, setAnimateRevealedFindings] = useState(true);
   const firstRevealedFindingRef = useRef<HTMLDivElement>(null);
   const findingsSectionRef = useRef<HTMLElement>(null);
+  const pendingJumpIdRef = useRef<string | null>(null);
   const priorityRankById = useMemo(() => buildPriorityRankMap(findings), [findings]);
   const topSevereFindings = useMemo(
     () =>
@@ -142,15 +157,46 @@ export function HeuristicEvaluationReport({
   };
 
   useEffect(() => {
+    // A jump clears the filter so the target card can mount. Collapsing here
+    // would hide that card again before the jump frame runs.
+    if (pendingJumpIdRef.current) return;
     setFindingsExpanded(false);
   }, [severityFilter]);
 
   useEffect(() => {
     if (!findingsExpanded || !firstRevealedFindingRef.current) return;
+    // The jump path expands the list, then scrolls to the target card.
+    // Scrolling to the 7th card here would steal that landing.
+    if (pendingJumpIdRef.current) return;
     window.requestAnimationFrame(() => {
       scrollIntoReportViewport(firstRevealedFindingRef.current!);
     });
   }, [findingsExpanded]);
+
+  useEffect(() => {
+    const findingId = pendingJumpIdRef.current;
+    if (!findingId) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (pendingJumpIdRef.current !== findingId) return;
+      revealFindingCard(findingId);
+      pendingJumpIdRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [severityFilter, findingsExpanded, visibleFindings]);
+
+  const jumpToFinding = (findingId: string) => {
+    if (revealFindingCard(findingId)) return;
+
+    const rank = priorityRankById.get(findingId) ?? 0;
+    pendingJumpIdRef.current = findingId;
+    // The default list mounts only the first six priority-sorted cards.
+    // A severe finding can sit past that cut, or behind a severity filter.
+    if (severityFilter !== "all") setSeverityFilter("all");
+    if (rank > FINDINGS_INITIAL_VISIBLE) {
+      setAnimateRevealedFindings(false);
+      setFindingsExpanded(true);
+    }
+  };
 
   return (
     <div className="space-y-8 pb-20 sm:space-y-10 sm:pb-24">
@@ -321,16 +367,7 @@ export function HeuristicEvaluationReport({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      const el = document.getElementById(finding.finding_id);
-                      if (!el) return;
-                      const toggle = el.querySelector<HTMLButtonElement>("button[aria-expanded]");
-                      if (toggle?.getAttribute("aria-expanded") === "false") {
-                        toggle.click();
-                      } else {
-                        scrollIntoReportViewport(el);
-                      }
-                    }}
+                    onClick={() => jumpToFinding(finding.finding_id)}
                     className="text-body-sm font-medium text-[var(--color-text-primary)] underline underline-offset-2"
                   >
                     Jump to full finding →
@@ -427,10 +464,11 @@ export function HeuristicEvaluationReport({
                   className={cn(
                     index >= FINDINGS_INITIAL_VISIBLE &&
                       findingsExpanded &&
+                      animateRevealedFindings &&
                       "motion-safe:animate-[report-panel-in_0.35s_ease-out_both]",
                   )}
                   style={
-                    index >= FINDINGS_INITIAL_VISIBLE && findingsExpanded
+                    index >= FINDINGS_INITIAL_VISIBLE && findingsExpanded && animateRevealedFindings
                       ? { animationDelay: `${(index - FINDINGS_INITIAL_VISIBLE) * 40}ms` }
                       : undefined
                   }
@@ -446,7 +484,10 @@ export function HeuristicEvaluationReport({
             {hiddenFindingsCount > 0 ? (
               <button
                 type="button"
-                onClick={() => setFindingsExpanded(true)}
+                onClick={() => {
+                  setAnimateRevealedFindings(true);
+                  setFindingsExpanded(true);
+                }}
                 className="mt-4 w-full rounded-xl border border-[var(--color-border)] bg-white px-4 py-3 text-body-sm font-medium text-[var(--color-accent)] motion-safe:transition-colors motion-safe:duration-200 hover:bg-[var(--color-bg-muted)]"
               >
                 Show {hiddenFindingsCount} more finding{hiddenFindingsCount === 1 ? "" : "s"}

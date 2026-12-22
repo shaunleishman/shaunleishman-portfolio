@@ -236,7 +236,8 @@ export function FullscreenPagePreview({
     if (!fullscreen) return;
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeFullscreen();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      closeFullscreen();
     };
 
     document.body.style.overflow = "hidden";
