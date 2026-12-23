@@ -8,8 +8,8 @@ export {
 } from "./tokens-data";
 export type { TokenEntry, TokenGroup } from "./tokens-data";
 export * from "./components";
-export { COMPONENT_CATALOG, COMPONENT_CATEGORIES, COMPONENT_COUNT } from "./catalog/component-catalog";
-export type { ComponentCatalogEntry } from "./catalog/component-catalog";
+// Preview catalog stays on "./catalog/component-catalog". Re-exporting it here
+// pulled every specimen into prototype bundles that import this barrel.
 export { ARBNCO_PROTOTYPE_INTEGRATION_NOTES } from "./prototype-integration.notes";
 
 /** Import path for use in prototypes and case studies. */
