@@ -32,8 +32,12 @@ export function InteractiveTableDemo() {
   const [view, setView] = useState<TableView>("table");
   const [showAll, setShowAll] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
+  const scrollSnapshot = useRef({ view, showAll });
 
   useEffect(() => {
+    const previous = scrollSnapshot.current;
+    scrollSnapshot.current = { view, showAll };
+    if (previous.view === view && previous.showAll === showAll) return;
     previewRef.current?.scrollIntoView({ block: "nearest" });
   }, [view, showAll]);
 

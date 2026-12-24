@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Menu } from "lucide-react";
 import Overview from "./components/Overview";
 import Tokens from "./components/Tokens";
@@ -10,6 +10,11 @@ import {
   ShowcaseNavSidebar,
   type ShowcaseNavSection,
 } from "./components/ShowcaseNavSidebar";
+import { GALLERY_SECTIONS } from "./components/component-gallery-meta";
+
+function isGallerySectionHash(hash: string) {
+  return GALLERY_SECTIONS.some((section) => section.id === hash);
+}
 
 const SECTION_TITLES: Record<ShowcaseNavSection, string> = {
   overview: "Overview",
@@ -19,8 +24,22 @@ const SECTION_TITLES: Record<ShowcaseNavSection, string> = {
 };
 
 export default function App() {
-  const [activeSection, setActiveSection] = useState<ShowcaseNavSection>("overview");
+  const [activeSection, setActiveSection] = useState<ShowcaseNavSection>(() =>
+    typeof window !== "undefined" && isGallerySectionHash(window.location.hash.slice(1))
+      ? "components"
+      : "overview",
+  );
   const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  useEffect(() => {
+    const syncGalleryHash = () => {
+      if (isGallerySectionHash(window.location.hash.slice(1))) {
+        setActiveSection("components");
+      }
+    };
+    window.addEventListener("hashchange", syncGalleryHash);
+    return () => window.removeEventListener("hashchange", syncGalleryHash);
+  }, []);
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 w-full overflow-hidden">
