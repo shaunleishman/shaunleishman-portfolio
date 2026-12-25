@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 
 export type TutorialGuideStep = {
@@ -21,36 +21,105 @@ type TutorialGuideProps = {
   onPrimary?: () => void;
 };
 
-function useTargetRect(targetId?: string, active?: boolean) {
-  const [rect, setRect] = useState<DOMRect | null>(null);
+type TargetRect = {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  bottom: number;
+};
 
-  const measure = useCallback(() => {
-    if (!targetId || !active) {
-      setRect(null);
-      return;
-    }
-    const el = document.getElementById(targetId);
-    if (!el) {
-      setRect(null);
-      return;
-    }
-    setRect(el.getBoundingClientRect());
-    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [targetId, active]);
+type TargetMeasurement = {
+  id: string;
+  rect: TargetRect;
+};
+
+/** Matches the sidebar width ease (`duration-700`) plus a frame of slack. */
+const SPOTLIGHT_FOLLOW_MS = 800;
+/** The edit-page target can mount after this step. Stop looking after that. */
+const SPOTLIGHT_SEARCH_MS = 2000;
+
+function rectsMatch(current: TargetRect, next: TargetRect) {
+  return (
+    current.top === next.top &&
+    current.left === next.left &&
+    current.width === next.width &&
+    current.height === next.height
+  );
+}
+
+function readTargetRect(targetId: string): TargetRect | null {
+  const el = document.getElementById(targetId);
+  if (!el) return null;
+  const next = el.getBoundingClientRect();
+  return {
+    top: next.top,
+    left: next.left,
+    width: next.width,
+    height: next.height,
+    bottom: next.bottom,
+  };
+}
+
+/**
+ * Scroll the target into view once, when it first appears. Later frames only
+ * move the ring. Calling scrollIntoView on a timer restarts the smooth scroll.
+ */
+function useTargetRect(targetId?: string, active?: boolean) {
+  const [measurement, setMeasurement] = useState<TargetMeasurement | null>(null);
 
   useEffect(() => {
-    measure();
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
-    const interval = window.setInterval(measure, 300);
-    return () => {
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
-      window.clearInterval(interval);
-    };
-  }, [measure]);
+    if (!targetId || !active) return;
 
-  return rect;
+    const id = targetId;
+    let frame = 0;
+    let scrolled = false;
+    let followUntil = 0;
+    const started = performance.now();
+
+    const publish = (rect: TargetRect) => {
+      setMeasurement((current) => {
+        if (current && current.id === id && rectsMatch(current.rect, rect)) return current;
+        return { id, rect };
+      });
+    };
+
+    const tick = (now: number) => {
+      const rect = readTargetRect(id);
+      if (rect) {
+        publish(rect);
+        if (!scrolled) {
+          document.getElementById(id)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          scrolled = true;
+          followUntil = now + SPOTLIGHT_FOLLOW_MS;
+        }
+      }
+
+      const stillSearching = !scrolled && now - started < SPOTLIGHT_SEARCH_MS;
+      const stillFollowing = scrolled && now < followUntil;
+      if (stillSearching || stillFollowing) {
+        frame = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const track = () => {
+      const rect = readTargetRect(id);
+      if (rect) publish(rect);
+    };
+
+    frame = window.requestAnimationFrame(tick);
+    window.addEventListener("resize", track);
+    window.addEventListener("scroll", track, true);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", track);
+      window.removeEventListener("scroll", track, true);
+    };
+  }, [targetId, active]);
+
+  if (!active || !targetId || measurement?.id !== targetId) return null;
+  return measurement.rect;
 }
 
 export function TutorialGuide({ step, steps, onNext, onClose, onPrimary }: TutorialGuideProps) {

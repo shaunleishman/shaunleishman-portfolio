@@ -4,6 +4,7 @@ import { Open_Sans, Raleway } from "next/font/google";
 import "@/design-systems/arbnco/tokens.css";
 import "@/design-systems/arbnco/dropdown.css";
 import "@/design-systems/arbnco/input-field.css";
+import { SidebarHoverProvider } from "./sidebar-hover";
 
 const openSans = Open_Sans({
   subsets: ["latin"],
@@ -19,13 +20,15 @@ const raleway = Raleway({
 
 export function HalfHourlyRoot({ children }: { children: React.ReactNode }) {
   return (
-    <div className={`arbnco-ds ${openSans.className} flex h-full min-h-0 flex-col overflow-hidden text-[var(--color-text-primary)] antialiased`}>
-      <style jsx global>{`
-        .hh-display {
-          font-family: ${raleway.style.fontFamily}, Raleway, sans-serif;
-        }
-      `}</style>
-      {children}
-    </div>
+    <SidebarHoverProvider>
+      <div className={`arbnco-ds ${openSans.className} flex h-full min-h-0 flex-col overflow-hidden text-[var(--color-text-primary)] antialiased`}>
+        <style jsx global>{`
+          .hh-display {
+            font-family: ${raleway.style.fontFamily}, Raleway, sans-serif;
+          }
+        `}</style>
+        {children}
+      </div>
+    </SidebarHoverProvider>
   );
 }
