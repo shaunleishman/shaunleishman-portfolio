@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { SiteLogoLink } from "@/components/layout/SiteLogo";
 import { MetricsPathProvider } from "@/components/admin/MetricsPathProvider";
 import { getMetricsPath } from "@/lib/metrics-config";
+import { hasMetricsPageAccess } from "@/lib/metrics-rewrite-access";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -13,7 +14,9 @@ export const metadata: Metadata = {
 
 export default async function MetricsLayout({ children }: { children: React.ReactNode }) {
   const headerList = await headers();
-  if (headerList.get("x-metrics-access") !== "1") {
+  // `1` is only enough when no signing secret is set. With a secret, the
+  // value is an HMAC of the nonce from this rewrite. See metrics-rewrite-access.
+  if (!(await hasMetricsPageAccess(headerList))) {
     notFound();
   }
 
