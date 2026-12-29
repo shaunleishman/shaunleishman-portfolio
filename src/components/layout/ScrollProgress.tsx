@@ -1,15 +1,16 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
-/** Thin progress bar — shows reading position on long pages */
+/** Thin progress bar — shows reading position on long pages.
+ * scaleX is written on the node. Storing the ratio in state would re-render the layout on every scroll. */
 export function ScrollProgress() {
   const pathname = usePathname();
   const barRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function updateProgress() {
       rafRef.current = null;
       const node = barRef.current;
@@ -17,7 +18,8 @@ export function ScrollProgress() {
 
       const doc = document.documentElement;
       const scrollable = doc.scrollHeight - doc.clientHeight;
-      const ratio = scrollable > 0 ? doc.scrollTop / scrollable : 0;
+      const raw = scrollable > 0 ? doc.scrollTop / scrollable : 0;
+      const ratio = Math.min(1, Math.max(0, raw));
       node.style.transform = `scaleX(${ratio})`;
     }
 
@@ -27,7 +29,7 @@ export function ScrollProgress() {
       }
     }
 
-    scheduleUpdate();
+    updateProgress();
     window.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate, { passive: true });
 
@@ -39,7 +41,10 @@ export function ScrollProgress() {
       window.removeEventListener("scroll", scheduleUpdate);
       window.removeEventListener("resize", scheduleUpdate);
       resizeObserver.disconnect();
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
     };
   }, [pathname]);
 
