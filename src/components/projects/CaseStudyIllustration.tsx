@@ -9,6 +9,7 @@ import {
   caseStudyMainSectionClass,
 } from "@/components/projects/CaseStudySectionHeader";
 import { SectionHeader } from "@/components/ui/SectionHeader";
+import { sectionHeadingId } from "@/components/ui/section-heading";
 
 type CaseStudyIllustrationProps = {
   src: string;
@@ -151,7 +152,7 @@ export function CaseStudySplitSection({
   return (
     <section
       id={id}
-      aria-labelledby={headingId}
+      aria-labelledby={sectionHeadingId(headingId)}
       className={
         isMainSection
           ? caseStudyMainSectionClass(dividerTop, className)
