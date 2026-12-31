@@ -105,8 +105,10 @@ export function HeuristicEvaluationReport({
   const fixNowCount = actionPlan.filter((item) => item.priority === "fix_now").length;
   const [severityFilter, setSeverityFilter] = useState<FindingsSeverityFilterValue>("all");
   const [findingsExpanded, setFindingsExpanded] = useState(false);
+  const [animateRevealedFindings, setAnimateRevealedFindings] = useState(true);
   const firstRevealedFindingRef = useRef<HTMLDivElement>(null);
   const findingsSectionRef = useRef<HTMLElement>(null);
+  const pendingJumpIdRef = useRef<string | null>(null);
   const priorityRankById = useMemo(() => buildPriorityRankMap(findings), [findings]);
   const topSevereFindings = useMemo(
     () =>
@@ -141,16 +143,72 @@ export function HeuristicEvaluationReport({
     });
   };
 
+  const openFindingCard = (findingId: string) => {
+    const el = document.getElementById(findingId);
+    if (!el) return false;
+    const toggle = el.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    if (toggle?.getAttribute("aria-expanded") === "false") {
+      toggle.click();
+    } else {
+      scrollIntoReportViewport(el);
+    }
+    return true;
+  };
+
+  const handleJumpToFinding = (findingId: string) => {
+    if (openFindingCard(findingId)) return;
+
+    // The default list only mounts the first six priority-sorted cards.
+    // A severity filter can also hide the target. Reveal it, then open it.
+    pendingJumpIdRef.current = findingId;
+    setAnimateRevealedFindings(false);
+    if (severityFilter !== "all") {
+      setSeverityFilter("all");
+    }
+    const rank = priorityRankById.get(findingId) ?? 0;
+    if (rank > FINDINGS_INITIAL_VISIBLE) {
+      setFindingsExpanded(true);
+    }
+  };
+
   useEffect(() => {
+    if (pendingJumpIdRef.current) return;
     setFindingsExpanded(false);
   }, [severityFilter]);
 
   useEffect(() => {
     if (!findingsExpanded || !firstRevealedFindingRef.current) return;
+    if (pendingJumpIdRef.current) return;
     window.requestAnimationFrame(() => {
+      if (pendingJumpIdRef.current) return;
       scrollIntoReportViewport(firstRevealedFindingRef.current!);
     });
   }, [findingsExpanded]);
+
+  useEffect(() => {
+    const findingId = pendingJumpIdRef.current;
+    if (!findingId) return;
+
+    let cancelled = false;
+    const tryOpen = () => {
+      if (cancelled || pendingJumpIdRef.current !== findingId) return;
+      if (openFindingCard(findingId)) {
+        pendingJumpIdRef.current = null;
+      }
+    };
+
+    const frame = window.requestAnimationFrame(() => {
+      tryOpen();
+      if (!cancelled && pendingJumpIdRef.current === findingId) {
+        window.requestAnimationFrame(tryOpen);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [visibleFindings, findingsExpanded, severityFilter]);
 
   return (
     <div className="space-y-8 pb-20 sm:space-y-10 sm:pb-24">
@@ -165,7 +223,7 @@ export function HeuristicEvaluationReport({
         )}
         <div className="h-1 w-16 rounded-full mb-4" style={{ backgroundColor: evaluation.accent }} aria-hidden />
         <p className="text-label text-[var(--color-text-muted)]">{evaluation.client}</p>
-        <h1 className="text-h2 font-semibold mt-1 text-balance">{evaluation.title}</h1>
+        <h2 className="text-h2 font-semibold mt-1 text-balance">{evaluation.title}</h2>
         <a
           href={scope.evaluatedUrl}
           target="_blank"
@@ -321,16 +379,7 @@ export function HeuristicEvaluationReport({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      const el = document.getElementById(finding.finding_id);
-                      if (!el) return;
-                      const toggle = el.querySelector<HTMLButtonElement>("button[aria-expanded]");
-                      if (toggle?.getAttribute("aria-expanded") === "false") {
-                        toggle.click();
-                      } else {
-                        scrollIntoReportViewport(el);
-                      }
-                    }}
+                    onClick={() => handleJumpToFinding(finding.finding_id)}
                     className="text-body-sm font-medium text-[var(--color-text-primary)] underline underline-offset-2"
                   >
                     Jump to full finding →
@@ -427,10 +476,11 @@ export function HeuristicEvaluationReport({
                   className={cn(
                     index >= FINDINGS_INITIAL_VISIBLE &&
                       findingsExpanded &&
+                      animateRevealedFindings &&
                       "motion-safe:animate-[report-panel-in_0.35s_ease-out_both]",
                   )}
                   style={
-                    index >= FINDINGS_INITIAL_VISIBLE && findingsExpanded
+                    index >= FINDINGS_INITIAL_VISIBLE && findingsExpanded && animateRevealedFindings
                       ? { animationDelay: `${(index - FINDINGS_INITIAL_VISIBLE) * 40}ms` }
                       : undefined
                   }
@@ -446,7 +496,10 @@ export function HeuristicEvaluationReport({
             {hiddenFindingsCount > 0 ? (
               <button
                 type="button"
-                onClick={() => setFindingsExpanded(true)}
+                onClick={() => {
+                  setAnimateRevealedFindings(true);
+                  setFindingsExpanded(true);
+                }}
                 className="mt-4 w-full rounded-xl border border-[var(--color-border)] bg-white px-4 py-3 text-body-sm font-medium text-[var(--color-accent)] motion-safe:transition-colors motion-safe:duration-200 hover:bg-[var(--color-bg-muted)]"
               >
                 Show {hiddenFindingsCount} more finding{hiddenFindingsCount === 1 ? "" : "s"}
