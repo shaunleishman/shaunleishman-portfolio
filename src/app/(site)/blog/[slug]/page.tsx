@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAllPosts, getPostBySlug } from "@/lib/blog";
-import { getBlogShareImageUrl, getBlogShareImageMeta, getBlogThumbnailSrc } from "@/lib/blog-images";
+import { formatBlogDate } from "@/lib/blog-display";
+import { getBlogShareImageMeta, getBlogShareImageUrl, getBlogThumbnailSrc } from "@/lib/blog-images";
+import { getServedBlogShareImageMeta } from "@/lib/blog-share-image";
 import { getBlogCategory } from "@/lib/blog-categories";
 import { getBlogEngagementForSlug } from "@/lib/blog-engagement";
 import { siteConfig } from "@/content/projects";
@@ -33,7 +35,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!post) return { title: "Post not found" };
 
   const imageUrl = getBlogShareImageUrl(post, siteConfig.siteUrl);
-  const imageMeta = getBlogShareImageMeta(post);
+  const imageMeta = getServedBlogShareImageMeta(post.thumbnail) ?? getBlogShareImageMeta(post);
 
   return {
     title: post.title,
@@ -113,13 +115,7 @@ export default async function BlogPostPage({ params }: Props) {
             />
             {category.label}
             {" · "}
-            <time dateTime={post.date}>
-              {new Date(post.date).toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-            </time>
+            <time dateTime={post.date}>{formatBlogDate(post.date)}</time>
             {" · "}
             {post.readingTime}
           </SectionLabel>

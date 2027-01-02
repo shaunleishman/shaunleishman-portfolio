@@ -32,34 +32,77 @@ export type BlogPost = {
   readingTime: string;
 };
 
+/** Index card fields. Article markdown stays on the server. */
+export type BlogPostSummary = Omit<BlogPost, "content">;
+
+type PostCacheEntry = {
+  mtimeMs: number;
+  size: number;
+  post: BlogPost;
+};
+
+const postCache = new Map<string, PostCacheEntry>();
+
 export function getAllPosts(): BlogPost[] {
   if (!fs.existsSync(BLOG_DIR)) return [];
 
   return fs
     .readdirSync(BLOG_DIR)
     .filter((file) => file.endsWith(".md"))
-    .map((file) => {
-      const slug = file.replace(/\.md$/, "");
-      return getPostBySlug(slug)!;
-    })
-    .filter((post) => post.published)
+    .map((file) => getPostBySlug(file.replace(/\.md$/, "")))
+    .filter((post): post is BlogPost => post !== null && post.published)
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
+/** Published cards for the blog index. Does not include article markdown. */
+export function getPublishedPostSummaries(): BlogPostSummary[] {
+  return getAllPosts().map((post) => ({
+    slug: post.slug,
+    title: post.title,
+    description: post.description,
+    date: post.date,
+    published: post.published,
+    category: post.category,
+    tags: post.tags,
+    thumbnail: post.thumbnail,
+    audioUrl: post.audioUrl,
+    collaboration: post.collaboration,
+    readingTime: post.readingTime,
+  }));
+}
+
 export function getPostBySlug(slug: string): BlogPost | null {
-  const filePath = path.join(BLOG_DIR, `${slug}.md`);
-  if (!fs.existsSync(filePath)) return null;
+  if (!isSafeBlogSlug(slug)) return null;
+
+  const filePath = path.resolve(BLOG_DIR, `${slug}.md`);
+  const root = path.resolve(BLOG_DIR);
+  if (filePath !== root && !filePath.startsWith(`${root}${path.sep}`)) return null;
+
+  let fileStats: fs.Stats;
+  try {
+    fileStats = fs.statSync(filePath);
+  } catch {
+    postCache.delete(slug);
+    return null;
+  }
+
+  // Reuse the parsed post until the file mtime or size changes.
+  // Reading time still runs on the body, including <!-- viz:… --> comments.
+  const cached = postCache.get(slug);
+  if (cached && cached.mtimeMs === fileStats.mtimeMs && cached.size === fileStats.size) {
+    return cached.post;
+  }
 
   const raw = fs.readFileSync(filePath, "utf-8");
   const { data, content } = matter(raw);
   const stats = readingTime(content);
   const collaboration = parseCollaboration(data.collaboration);
 
-  return {
+  const post: BlogPost = {
     slug,
     title: data.title,
     description: data.description,
-    date: data.date,
+    date: blogDateString(data.date),
     published: data.published ?? true,
     category: resolveBlogCategoryId(data.category, data.tags ?? []),
     tags: data.tags ?? [],
@@ -69,6 +112,24 @@ export function getPostBySlug(slug: string): BlogPost | null {
     content,
     readingTime: stats.text,
   };
+
+  postCache.set(slug, { mtimeMs: fileStats.mtimeMs, size: fileStats.size, post });
+  return post;
+}
+
+function isSafeBlogSlug(slug: string): boolean {
+  return slug.length > 0 && !slug.includes("/") && !slug.includes("\\") && !slug.includes("..");
+}
+
+function blogDateString(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const year = value.getUTCFullYear();
+    const month = String(value.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(value.getUTCDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  return String(value ?? "");
 }
 
 function parseCollaboration(value: unknown): BlogCollaborator | undefined {
